@@ -13,3 +13,4 @@ validation-local.txt
 /data/ml_config_review/
 /data/ml_inputs/
 /data/dq_reports/
+/data/ingestion_state/

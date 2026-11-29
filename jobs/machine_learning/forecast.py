@@ -1,4 +1,3 @@
-"""Direct multi-horizon RF with chronological holdout and naive baseline."""
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -22,7 +21,6 @@ def run(prepared, config):
     p = panel.groupby('group_code').posting_count
     panel['lag1']=p.shift(1); panel['lag2']=p.shift(2); panel['rolling3']=p.transform(lambda s:s.rolling(3).mean())
     panel['month_number']=panel.month.dt.month; panel['month_sin']=np.sin(2*np.pi*panel.month_number/12); panel['month_cos']=np.cos(2*np.pi*panel.month_number/12)
-    # Conservative two-year lag; publication dates not known. No future quota/economy inputs.
     lag = panel.assign(feature_year=panel.year-2)
     edu = prepared['annual_education'][['group_code','year','quota','quota_coverage','school_count']].rename(columns={'year':'feature_year'})
     lag = lag.merge(edu,on=['group_code','feature_year'],how='left',validate='m:1')
@@ -35,8 +33,6 @@ def run(prepared, config):
     for h in range(1,horizon+1):
         d=lag.copy(); d['target']=d.groupby('group_code').posting_count.shift(-h); d['target_month']=d.month+h
         valid=d.dropna(subset=['lag2','target']).copy()
-        # Fixed historical holdout, with training targets strictly before first
-        # validation origin. Short history uses a smaller but still temporal holdout.
         if short:
             cutoff=months[-(h+2)]
         train=valid[valid.target_month<cutoff]

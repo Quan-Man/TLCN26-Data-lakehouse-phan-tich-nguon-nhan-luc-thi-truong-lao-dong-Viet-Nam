@@ -1,4 +1,3 @@
-"""Exploratory K-means clusters; ordered by explicit, directional score."""
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
@@ -6,7 +5,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from .gap import annual
 from .errors import InsufficientDataError
-
 
 def run(prepared, config):
     out,_,year=annual(prepared,config)

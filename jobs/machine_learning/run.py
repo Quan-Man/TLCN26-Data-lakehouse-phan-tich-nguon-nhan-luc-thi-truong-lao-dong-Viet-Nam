@@ -1,4 +1,3 @@
-"""Extract registered Gold, fit individual ML models and optionally publish."""
 import argparse
 from pathlib import Path
 from datetime import datetime, timezone
