@@ -1,0 +1,18 @@
+{
+  "mapping_version": "reviewed-v1",
+  "mapping_approved": false,
+  "complete_months": [],
+  "title_patterns": {},
+  "economy_series": [],
+  "potential_economy_directions": {},
+  "curriculum_text": {},
+  "curriculum_skill_ids": {},
+  "tuition_unit": null,
+  "comparison_year": null,
+  "min_mapping_coverage": 0.7,
+  "min_quota_coverage": 0.7,
+  "min_salary_coverage": 0.2,
+  "min_tuition_coverage": 0.5,
+  "forecast_horizon": 3,
+  "gap_threshold_pp": 3
+}

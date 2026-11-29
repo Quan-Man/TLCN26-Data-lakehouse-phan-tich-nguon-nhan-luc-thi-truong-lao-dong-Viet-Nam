@@ -1,5 +1,3 @@
-# Unified lakehouse: Education, Jobs, Economy
-# Keep existing .env and named volumes.
 name: 26tlcn-lakehouse
 x-airflow-env: &airflow-env
   AIRFLOW__CORE__EXECUTOR: LocalExecutor
@@ -35,7 +33,7 @@ x-airflow-volumes: &airflow-volumes
 - ./dags:/opt/airflow/dags
 - ./jobs:/opt/airflow/jobs
 - ./data:/opt/airflow/data
-- ./configs:/opt/airflow/configs:ro
+- ./configs:/opt/airflow/configs:rw
 - ./sql:/opt/airflow/sql:ro
 - airflow-logs:/opt/airflow/logs
 services:
@@ -180,7 +178,11 @@ services:
   airflow-scheduler:
     image: 26tlcn-lakehouse/airflow-spark:2.10.5-3.5.5
     user: '50000:0'
-    environment: *airflow-env
+    environment:
+      <<: *airflow-env
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
     volumes: *airflow-volumes
     depends_on:
       airflow-webserver:

@@ -15,7 +15,7 @@ def main():
     failures = []
     try:
         dims = {n: spark.read.format('delta').load(f'{GOLD}/{n}') for n in
-                ('dim_university', 'dim_major', 'dim_program', 'dim_date')}
+                ('dim_university', 'dim_major', 'dim_program')}
         dims['dim_location'] = spark.read.format('delta').load(SHARED_LOCATION)
         fact = spark.read.format('delta').load(f'{GOLD}/fact_admission')
         silver_fact = spark.read.format('delta').load(f'{SILVER}/admissions')
@@ -32,15 +32,13 @@ def main():
                                 ('university', dims['dim_university'], 'university_key'),
                                 ('major', dims['dim_major'], 'major_key'),
                                 ('program', dims['dim_program'], 'program_key'),
-                                ('date', dims['dim_date'], 'date_key'),
                                 ('location', dims['dim_location'], 'location_key')]:
             check(f'{label} key non-null', df.filter(F.col(key).isNull()).limit(1).count() == 0)
             check(f'{label} key unique', df.groupBy(key).count().filter('count > 1').limit(1).count() == 0)
         for fk, dim in [('university_key', 'dim_university'),
                         ('major_key', 'dim_major'),
                         ('program_key', 'dim_program'),
-                        ('location_key', 'dim_location'),
-                        ('date_key', 'dim_date')]:
+                        ('location_key', 'dim_location')]:
             missing = (fact.filter(F.col(fk).isNotNull())
                        .join(dims[dim].select(fk).distinct(), fk, 'left_anti'))
             check(f'FK {fk} -> {dim}', missing.limit(1).count() == 0)

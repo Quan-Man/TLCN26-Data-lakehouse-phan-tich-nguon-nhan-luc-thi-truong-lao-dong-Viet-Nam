@@ -28,6 +28,12 @@ RUN python -m pip install --no-cache-dir \
         trino \
         pyarrow
 
+RUN python -m pip install --no-cache-dir \
+    "scikit-learn>=1.4,<2" \
+    "pandas>=2.1,<3" \
+    "numpy>=1.26,<3" \
+    "joblib>=1.3,<2"
+
 # Download Spark and Delta Lake JARs
 COPY --chown=airflow:root \
     docker/airflow/download_jars.py \

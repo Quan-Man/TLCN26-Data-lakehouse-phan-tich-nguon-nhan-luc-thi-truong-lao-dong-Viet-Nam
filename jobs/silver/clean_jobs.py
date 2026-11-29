@@ -671,7 +671,8 @@ def download_bronze(uri,destination):
     client = minio_client()
     found = False
     for obj in client.list_objects(url.netloc,prefix=prefix,recursive=True):
-        if not obj.object_name.endswith('/manifest.json'): continue
+        if obj.object_name != f"{prefix}manifest.json": 
+            continue
         relative = obj.object_name[len(prefix):]
         manifest_path = safe_child(destination,relative)
         manifest_path.parent.mkdir(parents=True,exist_ok=True)
@@ -832,6 +833,135 @@ def transform_job(envelope, processed_at, skill_normalizer, location_normalizer)
     row['business_hash'] = canonical_hash({k:v for k,v in row.items() if k not in excluded})
     return row,company,location_rows,skills
 
+# Business-level deduplication after normalization. No employer-specific rule.
+_RECRUITMENT_CODE = r"[A-Z0-9]+(?:[-_/][A-Z0-9]+)*"
+
+
+def recruitment_code(payload, title):
+    """Accept explicit codes or high-confidence codes in titles, not bare numbers."""
+    def valid(value):
+        value = value.strip().upper()
+        return (5 <= len(value) <= 40 and re.fullmatch(_RECRUITMENT_CODE, value)
+                and re.search(r"[A-Z]", value) and len(re.findall(r"[0-9]", value)) >= 3)
+    explicit = set()
+    for field in ('recruitment_code', 'requisition_id', 'requisition_code', 'vacancy_code', 'job_code'):
+        value = payload.get(field)
+        if isinstance(value, str) and valid(value): explicit.add(value.strip().upper())
+    text = title.upper()
+    for value in re.findall(r"(?:MÃ\s+(?:TUYỂN\s+DỤNG|VỊ\s+TRÍ|CÔNG\s+VIỆC)|JOB\s+CODE|REQUISITION\s+(?:ID|CODE))\s*[:#-]?\s*(" + _RECRUITMENT_CODE + r")", text):
+        if valid(value): explicit.add(value)
+    for value in re.findall(r"\b[0-9]{4}TD[0-9]{3,}\b", text): explicit.add(value)
+    # Other parenthesized codes require a letter prefix and at least five digits
+    # (or a separated code); avoid interpreting names, years or salary as codes.
+    for value in re.findall(r"\((" + _RECRUITMENT_CODE + r")\)", text):
+        if valid(value) and (re.fullmatch(r"[A-Z]{2,}[0-9]{5,}", value) or re.fullmatch(r"[A-Z]{2,}-[0-9]{3,}", value)):
+            explicit.add(value)
+    return next(iter(explicit)) if len(explicit) == 1 else None
+
+
+def _dedup_text(value):
+    return re.sub(r"\s+", " ", value or "").strip().casefold()
+
+
+def _business_location(job, locs, payload):
+    # Keep the entire location set, including unresolved labels. Never group
+    # unknown locations merely because their IDs are NULL.
+    ids = sorted({r['location_id'] for r in locs})
+    unresolved = sorted({_dedup_text(v) for v in job['unresolved_location_labels'] if v})
+    if ids or unresolved:
+        return [ids, unresolved, job['primary_location_id']]
+    return None
+
+
+def deduplicate_business_jobs(entries):
+    """Return canonical entries and audit rows; keep source identities in state.
+
+    Explicit code: same source/company/location. No date in the key.
+    No code: exact normalized title + description + requirements + job attributes,
+    with overlapping publication windows (or dates at most 7 days apart).
+    Cross-source company identity is provisional, so never merge across sources.
+    """
+    buckets, singles, audit = {}, [], []
+    for entry in entries:
+        job, company, locs, skills, envelope = entry
+        payload = envelope['raw_payload']
+        code = recruitment_code(payload, job['job_title'])
+        loc = _business_location(job, locs, payload)
+        if not company or loc is None:
+            singles.append(entry)
+            continue
+        base = [job['source_name'], job['company_id'], loc]
+        if code:
+            kind, key = 'recruitment_code', canonical_hash(['recruitment', *base, code])
+        else:
+            description = _dedup_text(job['job_description'])
+            requirements = _dedup_text(job['job_requirements'])
+            if not job['posted_date'] or len(description) < 80 or len(requirements) < 40:
+                singles.append(entry)
+                continue
+            attrs = [job[k] for k in ('salary_type','salary_min_vnd','salary_max_vnd','salary_currency',
+                     'experience_type','experience_min_years','experience_max_years','education_level',
+                     'job_level','employment_type','working_model')]
+            kind, key = 'exact_content', canonical_hash(['content', *base, _dedup_text(job['job_title']), description, requirements, attrs])
+        buckets.setdefault((kind,key), []).append((entry,code))
+
+    def rank(item):
+        job, _, _, _, envelope = item[0]
+        return (job['posted_date'] or '', version_rank(envelope), job['job_id'])
+
+    def emit(items, kind, key):
+        winner, code = max(items, key=rank)
+        if len(items) == 1 and kind != 'recruitment_code':
+            singles.append(winner)
+            return
+        job, company, locs, skills, envelope = winner
+        job = dict(job)
+        old_id = job['job_id']
+        dates = [item[0][0]['posted_date'] for item in items if item[0][0]['posted_date']]
+        first = min(dates) if dates else None
+        latest = job['posted_date']
+        # Code-based ID remains stable when a new source posting is discovered.
+        # Content-based groups use a date anchor to distinguish separate campaigns.
+        job['job_id'] = key if kind == 'recruitment_code' else canonical_hash(['content_episode', key, first])
+        if first: job['posted_date'] = first
+        if len(items) > 1:
+            job['data_quality_flags'] = sorted(set(job['data_quality_flags']) | {'BUSINESS_DUPLICATE_MERGED'})
+        excluded = {'processed_at','crawled_at','record_status','raw_id','ingestion_batch_id','source_file',
+                    'source_record_index','ingested_at','business_hash'}
+        job['business_hash'] = canonical_hash({k:v for k,v in job.items() if k not in excluded})
+        # Latest version only: avoid attributing obsolete skills/locations to it.
+        locs = [dict(r, job_id=job['job_id']) for r in locs]
+        skills = [dict(r, job_id=job['job_id']) for r in skills]
+        singles.append((job, company, locs, skills, envelope))
+        for item, _ in items:
+            original = item[0]
+            audit.append(dict(canonical_job_id=job['job_id'], original_job_id=original['job_id'],
+                source_job_id=original['source_job_id'], source_name=original['source_name'],
+                source_url=original['source_url'], recruitment_code=code, match_rule=kind,
+                first_posted_date=first, latest_posted_date=latest, posted_date=original['posted_date'],
+                expiration_date=original['expiration_date'], selected=original['job_id']==old_id,
+                original_record_count=len(items), raw_id=original['raw_id']))
+
+    for (kind,key), items in sorted(buckets.items()):
+        if kind == 'recruitment_code':
+            emit(items,kind,key)
+            continue
+        # Compare to the first publication of an episode, not a moving chain.
+        episode = []
+        for item in sorted(items,key=rank):
+            if episode:
+                anchor = episode[0][0][0]
+                current = item[0][0]
+                distance = (datetime.fromisoformat(current['posted_date']) - datetime.fromisoformat(anchor['posted_date'])).days
+                overlap = anchor['expiration_date'] and current['posted_date'] <= anchor['expiration_date']
+                if not overlap and distance > 7:
+                    emit(episode,kind,key)
+                    episode = []
+            episode.append(item)
+        if episode: emit(episode,kind,key)
+    return sorted(singles,key=lambda item:item[0]['job_id']), audit
+
+
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger('silver.jobs')
 
@@ -901,11 +1031,14 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
                 ))
                 continue
 
+            successful.append((job,company,locs,job_skills,envelope))
+
+        canonical, business_audit = deduplicate_business_jobs(successful)
+        for job,company,locs,job_skills,envelope in canonical:
+            job_id = job['job_id']
             tables['job_postings'].append(job)
             tables['job_locations'].extend(locs)
             tables['job_skills'].extend(job_skills)
-            successful.append(envelope)
-
             if company:
                 cid,rank = company['company_id'],(version_rank(envelope),job_id)
                 if cid not in company_versions or rank > company_versions[cid][0]:
@@ -922,6 +1055,7 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         write_jsonl(stage/'state/winners.jsonl',[winners[k] for k in sorted(winners)])
         write_jsonl(stage/'quarantine.jsonl',quarantine)
         write_jsonl(stage/'duplicates.jsonl',duplicates)
+        write_jsonl(stage/'business_deduplication.jsonl',business_audit)
         write_json(stage/'schema.json',dict(version='silver-jobs-v1',tables=COMMON,primary_keys=PRIMARY_KEYS))
         # Đóng băng danh mục/cấu hình dùng trong snapshot để tái lập kết quả.
         (stage/'references').mkdir()
@@ -930,6 +1064,8 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         flags = Counter(f for r in tables['job_postings'] for f in r['data_quality_flags'])
         metrics = dict(input_records=len(incoming),previous_state_records=len(previous),
             unique_observations=len(unique),duplicate_observations=len(duplicates),
+            business_duplicate_records=len(successful)-len(canonical),
+            business_dedup_audit_rows=len(business_audit),
             quarantined_records=len(quarantine),table_counts={k:len(v) for k,v in tables.items()},
             source_counts=dict(Counter(r['source_name'] for r in tables['job_postings'])),
             quality_flags=dict(flags),salary_types=dict(Counter(r['salary_type'] for r in tables['job_postings'])),
