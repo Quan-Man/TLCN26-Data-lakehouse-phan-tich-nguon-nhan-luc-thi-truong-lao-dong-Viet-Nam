@@ -18,7 +18,6 @@ TABLES = {
  12:'retail_sales',13:'enterprise_count',14:'underemployment',15:'occupation',
  16:'labour_structure',17:'training',18:'productivity'
 }
-# Grouping follows the agreed Silver model (productivity is economic).
 SOURCE_GROUPS = {1:'economic',2:'economic',3:'enterprise',4:'enterprise',5:'labour',
  6:'labour',7:'labour',8:'labour',9:'economic',10:'economic',11:'enterprise',
  12:'economic',13:'enterprise',14:'labour',15:'labour',16:'labour',17:'labour',18:'economic'}
@@ -139,7 +138,6 @@ def load_economic_labour(input_dir=RAW_DIR, output=BRONZE_ROOT, batch_id=None,
                 new_count = len(rows)
             plans.append((path, dest, df, exists, new_count, len(rows), replace, version))
 
-        # Validate all 18 sources before writing any table.
         replacements = [dest for _, dest, _, _, _, _, replace, _ in plans if replace]
         for path, dest, df, exists, new_count, expected, replace, version in plans:
             action = 'REPLACE' if replace else ('CREATE' if not exists else ('INSERT' if new_count else 'SKIP'))

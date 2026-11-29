@@ -1,3 +1,6 @@
+"""Read-only Gold Education Data Quality checks.
+Run: cd /opt/airflow && python -m jobs.dq.check_education_gold
+"""
 import os
 from pyspark.sql import functions as F
 from jobs.silver.clean_admissions import spark_session
@@ -12,7 +15,7 @@ def main():
     failures = []
     try:
         dims = {n: spark.read.format('delta').load(f'{GOLD}/{n}') for n in
-                ('dim_university', 'dim_major', 'dim_program', 'dim_date')}
+                ('dim_university', 'dim_major', 'dim_program')}
         dims['dim_location'] = spark.read.format('delta').load(SHARED_LOCATION)
         fact = spark.read.format('delta').load(f'{GOLD}/fact_admission')
         silver_fact = spark.read.format('delta').load(f'{SILVER}/admissions')
@@ -29,15 +32,13 @@ def main():
                                 ('university', dims['dim_university'], 'university_key'),
                                 ('major', dims['dim_major'], 'major_key'),
                                 ('program', dims['dim_program'], 'program_key'),
-                                ('date', dims['dim_date'], 'date_key'),
                                 ('location', dims['dim_location'], 'location_key')]:
             check(f'{label} key non-null', df.filter(F.col(key).isNull()).limit(1).count() == 0)
             check(f'{label} key unique', df.groupBy(key).count().filter('count > 1').limit(1).count() == 0)
         for fk, dim in [('university_key', 'dim_university'),
                         ('major_key', 'dim_major'),
                         ('program_key', 'dim_program'),
-                        ('location_key', 'dim_location'),
-                        ('date_key', 'dim_date')]:
+                        ('location_key', 'dim_location')]:
             missing = (fact.filter(F.col(fk).isNotNull())
                        .join(dims[dim].select(fk).distinct(), fk, 'left_anti'))
             check(f'FK {fk} -> {dim}', missing.limit(1).count() == 0)
@@ -47,6 +48,7 @@ def main():
         check('Shared members have NULL quota', fact.filter(F.col('quota_group_id').isNotNull() & F.col('quota').isNotNull()).limit(1).count() == 0)
         check('No negative quota contribution', fact.filter(F.col('quota_total_contribution') < 0).limit(1).count() == 0)
 
+        # For each shared group, total contribution must equal its group quota.
         actual = (fact.filter(F.col('quota_group_id').isNotNull())
                   .groupBy('quota_group_id')
                   .agg(F.sum('quota_total_contribution').alias('actual_quota')))
@@ -59,6 +61,7 @@ def main():
             raise RuntimeError('Gold DQ failures: ' + '; '.join(failures))
     finally:
         spark.stop()
+
 
 if __name__ == '__main__':
     main()

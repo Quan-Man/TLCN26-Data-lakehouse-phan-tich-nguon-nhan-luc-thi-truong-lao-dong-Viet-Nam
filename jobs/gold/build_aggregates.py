@@ -100,9 +100,9 @@ def validate_inputs(parent, child, dimensions, reference_date):
     jobs.fail_if(dates, F.col('date_key').isNull() | ((F.col('date_key') != 0) &
         (F.col('full_date').isNull() | (F.col('date_key') != F.date_format('full_date', 'yyyyMMdd').cast('int')))),
         'Invalid dim_date key/date')
-    if dates.where('date_key = 0 AND full_date IS NULL').count() != 1:
+    if dates.where("date_key = 0 AND full_date = DATE '1900-01-01'").count() != 1:
         raise ValueError('dim_date must contain one unknown date')
-    calendar = parent.join(dates.select(F.col('date_key').alias('posted_date_key'), 'full_date'), 'posted_date_key')
+    calendar = parent.join(dates.select(F.col('date_key').alias('posted_date_key'), F.when(F.col('date_key') != 0, F.col('full_date')).alias('full_date')), 'posted_date_key')
     jobs.fail_if(calendar, ~F.col('posted_date').eqNullSafe(F.col('full_date')), 'Posted date and calendar FK differ')
     return reference_date, counts
 
@@ -114,7 +114,12 @@ def prepare_population(parent, child_counts, dimensions):
     population = population.fillna({'_pair_count': 0})
     for name, fields in [('date', ['date_key', 'full_date']), ('occupation', ['occupation_key', 'occupation_id']),
                           ('location', ['location_key', 'province_name'])]:
+        if name == 'occupation' and name not in dimensions:
+            population = population.withColumn('occupation_id', F.lit(shared.UNKNOWN_ID))
+            continue
         dimension = dimensions[name].select(*fields)
+        if name == 'date':
+            dimension = dimension.withColumn('full_date', F.when(F.col('date_key') != 0, F.col('full_date')))
         if name == 'date':
             dimension = dimension.withColumnRenamed('date_key', 'posted_date_key')
         key = 'posted_date_key' if name == 'date' else f'{name}_key'
@@ -229,7 +234,8 @@ def build_aggregates(spark=None, *, gold_root=None, shared_root=None, output_roo
             return frame
         dimensions = {}
         for name, spec in shared.SPECS.items():
-            dimensions[name] = load(f'{shared_root}/dim_{name}', shared.dimension_schema(spec))
+            root = gold_root if name == 'skill' else shared_root
+            dimensions[name] = load(f'{root}/dim_{name}', shared.dimension_schema(spec))
             shared.validate_dimension(shared.bounded_rows(dimensions[name], max_reference_rows), spec)
         dimensions['date'] = load(f'{shared_root}/dim_date', shared.date_schema())
         parent = load(f'{gold_root}/fact_job_posting')

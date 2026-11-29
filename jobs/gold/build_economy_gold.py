@@ -1,17 +1,23 @@
 from __future__ import annotations
 
 import os
+import re
 import argparse
+from datetime import date
 from functools import reduce
-from sys import argv
 
 from pyspark.sql import DataFrame, SparkSession, Window, functions as F, types as T
 
-SILVER = os.getenv("ECONOMY_SILVER_ROOT", "s3a://silver/economic").rstrip("/")
-GOLD = os.getenv("ECONOMY_GOLD_ROOT", "s3a://gold/economic").rstrip("/")
-SHARED_ROOT = os.getenv("SHARED_GOLD_ROOT", "s3a://gold/shared").rstrip("/")
+SILVER = "s3a://silver/economic"
+GOLD = "s3a://gold/economic"
+REGISTER_HIVE = False  # Only the explicit --register-only mode connects to Hive
+HIVE_URI = os.getenv("HIVE_METASTORE_URI", "thrift://hive-metastore:9083")
+GOLD_DB = os.getenv("ECONOMY_GOLD_DATABASE", "economic")
+SHARED_LOCATION = "s3a://gold/shared/dim_location"  # READ ONLY; do not write
+STRICT_DQ = os.getenv("ECONOMY_GOLD_STRICT_DQ", "true").lower() == "true"
+ALLOW_UNKNOWN = os.getenv("ECONOMY_GOLD_ALLOW_UNKNOWN_INDICATORS", "false").lower() == "true"
 
-def spark_session() -> SparkSession:
+def spark_session(register_hive: bool = False) -> SparkSession:
     access_key = os.environ["MINIO_ROOT_USER"]
     secret_key = os.environ["MINIO_ROOT_PASSWORD"]
     spark = (
@@ -20,6 +26,7 @@ def spark_session() -> SparkSession:
         .master("local[1]")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        .config("spark.hadoop.hive.metastore.uris", "thrift://hive-metastore:9083")
         .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
         .config("spark.hadoop.fs.s3a.endpoint", os.getenv("MINIO_ENDPOINT", "http://minio:9000"))
         .config("spark.hadoop.fs.s3a.access.key", access_key)
@@ -36,33 +43,46 @@ def spark_session() -> SparkSession:
         .config("spark.sql.codegen.factoryMode", "NO_CODEGEN")
         .config("spark.sql.ansi.enabled", "false")
     )
-    spark = spark.getOrCreate()
+    if register_hive:
+        spark = spark.enableHiveSupport()
+    spark = (spark.getOrCreate()
+    )
     spark.sparkContext.setLogLevel("WARN")
     return spark
 
 
 def hash_key(*columns: str):
+    # Null-safe and unambiguous deterministic SHA256 surrogate key.
     chunks = [F.when(F.col(c).isNull(), F.lit("N:"))
               .otherwise(F.concat(F.lit("S:"), F.length(F.col(c).cast("string")).cast("string"),
                                   F.lit(":"), F.col(c).cast("string"))) for c in columns]
     return F.sha2(F.concat_ws("|", *chunks), 256)
+
 
 def required(df: DataFrame, cols: list[str], name: str):
     missing = sorted(set(cols) - set(df.columns))
     if missing:
         raise ValueError(f"{name} missing required columns: {missing}; actual={df.columns}")
 
+
 def read_silver(spark: SparkSession, table: str) -> DataFrame:
     path = f"{SILVER}/{table}"
     print(f"Reading Silver {path}", flush=True)
     return spark.read.format("delta").load(path)
+
 
 def enforce_unique(df: DataFrame, columns: list[str], name: str):
     if df.groupBy(*columns).count().filter("count > 1").limit(1).count():
         df.groupBy(*columns).count().filter("count > 1").show(20, truncate=False)
         raise ValueError(f"Duplicate keys in {name}: {columns}")
 
+
 def _same_published_data(new: DataFrame, old: DataFrame) -> bool:
+    """Avoid a Delta commit and new Parquet files on identical reruns.
+
+    loaded_at is audit metadata, not a business-data change. Compare full row
+    multisets (not just counts) to avoid silently missing corrections.
+    """
     if new.schema != old.schema:
         return False
     cols = [c for c in new.columns if c != "loaded_at"]
@@ -71,8 +91,11 @@ def _same_published_data(new: DataFrame, old: DataFrame) -> bool:
     return (left.exceptAll(right).limit(1).count() == 0 and
             right.exceptAll(left).limit(1).count() == 0)
 
+
+# New single-fact model. Shared tables are read-only.
+from jobs.silver.clean_economic import category
 SILVER_IDS = {'economic_statistics':'economic_statistic_id', 'labour_statistics':'labour_statistic_id', 'enterprise_statistics':'enterprise_statistic_id'}
-GOLD_TABLES = {'economic': {n:f'{GOLD}/{n}' for n in ('dim_industry','dim_occupation','dim_economic_indicator','fact_economic_statistics')}, 'shared': {n:f'{SHARED_ROOT}/{n}' for n in ('dim_date','dim_location')}}
+GOLD_TABLES = {'economic': {n:f'{GOLD}/{n}' for n in ('dim_industry','dim_occupation','dim_economic_indicator','fact_economic_statistics')}, 'shared': {n:f's3a://gold/shared/{n}' for n in ('dim_date','dim_location')}}
 FACT='fact_economic_statistics'
 GRAIN=['date_key','location_key','industry_key','occupation_key','indicator_key']
 FACT_COLUMNS=['statistic_fact_key',*GRAIN,'indicator_value','previous_year_value','growth_rate','absolute_change','value_status','notes','source_statistic_id','loaded_at']
@@ -98,7 +121,6 @@ def read_observations(spark):
     return d
 
 def category_dimension(spark,d,kind):
-    from jobs.silver.clean_economic import category
     # Silver has IDs only. Recover source labels using the exact Silver category function.
     sources={'industry':('investment','labour_structure','productivity'),'occupation':('occupation',)}[kind]
     labels={}
@@ -123,6 +145,8 @@ def make_fact(d):
     d=d.withColumn('_prev_date',F.lag('date_key').over(w)).withColumn('_prev_value',F.lag('indicator_value').over(w))
     d=d.withColumn('previous_year_value',F.when(F.col('_prev_date')==F.col('date_key')-10000,F.col('_prev_value')))
     prev=F.col('previous_year_value'); val=F.col('indicator_value')
+    # Relative change is valid for rates and shares as well as levels.
+    # INDEX growth remains disabled until its reference basis is verified.
     comparable=F.upper(F.col('indicator_type')).isin('COUNT','AMOUNT','AVERAGE','RATE','SHARE')
     return (d.withColumn('absolute_change',val-prev)
         .withColumn('growth_rate',F.when(comparable & (prev!=0),((val-prev)/F.abs(prev)*100).cast('double')))
@@ -166,17 +190,48 @@ def build(dry_run=False,replace_schema=False):
             if fs.exists(hp):
                 old=spark.read.format('delta').load(path)
                 if _same_published_data(df,old): continue
-                if {f.name:f.dataType for f in old.schema}!={f.name:f.dataType for f in df.schema} and not (replace_schema or dry_run): raise ValueError(f'{name}: run --dry-run then --replace-schema after backup')
+                old_fields = {f.name: f.dataType.simpleString() for f in old.schema}
+                new_fields = {f.name: f.dataType.simpleString() for f in df.schema}
+                if old_fields != new_fields:
+                    removed_cols = {k: v for k, v in old_fields.items() if k not in new_fields}
+                    added_cols = {k: v for k, v in new_fields.items() if k not in old_fields}
+                    changed_types = {k: {'old': old_fields[k], 'new': new_fields[k]}
+                                     for k in old_fields.keys() & new_fields.keys()
+                                     if old_fields[k] != new_fields[k]}
+                    print(f'[SCHEMA DIFF] {name}: old_only={removed_cols}; '
+                          f'new_only={added_cols}; type_changes={changed_types}', flush=True)
+                    if not (replace_schema or dry_run):
+                        raise ValueError(f'{name}: run --dry-run then --replace-schema after backup')
             writes.append((path,df))
         if not dry_run:
             for path,df in writes: df.write.format('delta').mode('overwrite').option('overwriteSchema','true').save(path)
         print({'dry_run':dry_run,'tables_to_write':len(writes)},flush=True)
     finally: spark.stop()
 
+def register_only():
+    # Publish existing Delta tables through the same Trino API as Jobs.
+    from jobs.gold.register_jobs_trino import TrinoSQL, sql_literal
+    client = TrinoSQL()
+    try:
+        q = client.query
+        q("CREATE SCHEMA IF NOT EXISTS delta.economic WITH (location = 's3://gold/economic/')")
+        for name, raw_path in GOLD_TABLES['economic'].items():
+            path = raw_path.replace('s3a://', 's3://', 1).rstrip('/')
+            matches = q("SELECT table_type FROM delta.information_schema.tables WHERE table_schema = 'economic' AND table_name = " + sql_literal(name))
+            if not matches:
+                q("CALL delta.system.register_table(schema_name => 'economic', table_name => " + sql_literal(name) + ", table_location => " + sql_literal(path) + ")")
+            elif matches != [['BASE TABLE']]:
+                raise ValueError(f'{name}: existing object is not a base table')
+            ddl = q(f'SHOW CREATE TABLE delta.economic.{name}')[0][0]
+            locations = re.findall(r"\blocation\s*=\s*'([^']*)'", ddl, re.IGNORECASE)
+            if len(locations) != 1 or locations[0].replace('s3a://', 's3://', 1).rstrip('/') != path:
+                raise ValueError(f'{name}: registered path differs from {path}')
+            q("CALL delta.system.flush_metadata_cache(schema_name => 'economic', table_name => " + sql_literal(name) + ")")
+            print(f'[TRINO] delta.economic.{name}: {q(f"SELECT count(*) FROM delta.economic.{name}")[0][0]} rows', flush=True)
+    finally:
+        client.close()
+
 if __name__=='__main__':
-    p=argparse.ArgumentParser(); p.add_argument('--dry-run',action='store_true'); p.add_argument('--replace-schema',action='store_true'); a=p.parse_args(argv)
-    build(dry_run=a.dry_run, replace_schema=a.replace_schema)
-    if a.dry_run:
-        print("Dry run passed; no Gold data written.", flush=True)
-    else:
-        print("Economy build/DQ finished; register after all required Gold checks pass.", flush=True)
+    p=argparse.ArgumentParser(); p.add_argument('--dry-run',action='store_true'); p.add_argument('--replace-schema',action='store_true'); p.add_argument('--register-only',action='store_true'); a=p.parse_args()
+    if a.register_only: register_only()
+    else: build(a.dry_run,a.replace_schema)

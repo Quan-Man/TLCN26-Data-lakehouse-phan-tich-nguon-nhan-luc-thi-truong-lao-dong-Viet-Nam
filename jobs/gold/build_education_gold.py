@@ -1,16 +1,20 @@
+"""Build Education Gold Delta star schema from validated Education Silver.
+Run: cd /opt/airflow && python -m jobs.gold.build_education_gold
+"""
 import os
-import re
-import unicodedata
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
-from jobs.gold.build_shared_dimensions import attach_date_key
+from jobs.gold.build_shared_dimensions import attach_date_key, location_normalize
 
 SILVER = os.getenv('EDUCATION_SILVER_PREFIX', 's3a://silver/education').rstrip('/')
 GOLD = os.getenv('EDUCATION_GOLD_PREFIX', 's3a://gold/education').rstrip('/')
-SHARED_ROOT = os.getenv('SHARED_GOLD_ROOT', 's3a://gold/shared').rstrip('/')
-SHARED_DATE = os.getenv('GOLD_DATE_PATH', f'{SHARED_ROOT}/dim_date').rstrip('/')
-SHARED_LOCATION = os.getenv('GOLD_LOCATION_PATH', f'{SHARED_ROOT}/dim_location').rstrip('/')
+SHARED_DATE = os.getenv('GOLD_DATE_PATH', 's3a://gold/shared/dim_date')
+SHARED_LOCATION = os.getenv('GOLD_LOCATION_PATH', 's3a://gold/shared/dim_location')
 
+
+# ---------------------------------------------------------
+# Spark + Delta Lake + MinIO + Hive Metastore
+# ---------------------------------------------------------
 def spark_session():
     access_key = os.environ["MINIO_ROOT_USER"]
     secret_key = os.environ["MINIO_ROOT_PASSWORD"]
@@ -21,6 +25,7 @@ def spark_session():
         .master("local[2]")
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        .config("spark.hadoop.hive.metastore.uris", "thrift://hive-metastore:9083")
         .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
         .config("spark.hadoop.fs.s3a.endpoint", os.getenv("MINIO_ENDPOINT", "http://minio:9000"))
         .config("spark.hadoop.fs.s3a.access.key", access_key)
@@ -30,13 +35,55 @@ def spark_session():
         .config("spark.hadoop.fs.s3a.aws.credentials.provider", "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider")
         .config("spark.sql.shuffle.partitions", "8")
         .config("spark.sql.ansi.enabled", "false")
+        .enableHiveSupport()
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
     return spark
 
+
+# Bảng Gold cần đăng ký để Trino truy vấn bằng tên bảng.
+GOLD_TABLES = {
+    "education": {
+        "dim_university": f"{GOLD}/dim_university",
+        "dim_major": f"{GOLD}/dim_major",
+        "dim_program": f"{GOLD}/dim_program",
+        "fact_admission": f"{GOLD}/fact_admission",
+    },
+    "shared": {
+        "dim_location": SHARED_LOCATION,
+        "dim_date": SHARED_DATE,
+    },
+}
+
+
+def register_gold_tables(spark):
+    """Đăng ký các bảng Delta đã có vào Hive Metastore (không ghi lại dữ liệu)."""
+    for schema, tables in GOLD_TABLES.items():
+        # Không tự tạo schema ở warehouse local: cần schema có sẵn trong Hive.
+        if not spark.catalog.databaseExists(schema):
+            raise RuntimeError(
+                f"Hive schema '{schema}' chưa tồn tại. "
+                f"Hãy tạo schema qua Trino: CREATE SCHEMA IF NOT EXISTS delta.{schema}"
+            )
+
+        for table, path in tables.items():
+            full_name = f"{schema}.{table}"
+            print(f"[HIVE] Checking {full_name} -> {path}")
+            spark.read.format("delta").load(path).limit(1).collect()
+            spark.sql(f"""
+                CREATE TABLE IF NOT EXISTS {full_name}
+                USING DELTA
+                LOCATION '{path}'
+            """)
+            print(f"[HIVE] Registered {full_name}")
+
+    print("[HIVE] All Gold tables registered successfully")
+
+
 def read(spark, name):
     return spark.read.format('delta').load(f'{SILVER}/{name}')
+
 
 def write(df, path, mode='overwrite'):
     (df.write.format('delta').mode(mode)
@@ -44,31 +91,27 @@ def write(df, path, mode='overwrite'):
      .save(path))
     print(f'[GOLD] Wrote {path}')
 
+
 def assert_unique(df, key, label):
     if df.filter(F.col(key).isNull()).limit(1).count():
         raise ValueError(f'{label}: NULL key {key}')
     if df.groupBy(key).count().filter('count > 1').limit(1).count():
         raise ValueError(f'{label}: duplicate key {key}')
 
+
 def require_complete_join(df, col, label):
     if df.filter(F.col(col).isNull()).limit(1).count():
         raise ValueError(f'{label}: missing {col}; refusing to write incorrect Gold')
 
+
 def hash_key(col):
     return F.sha2(F.col(col).cast('string'), 256)
 
-def location_normalize(value):
-    """Normalize Unicode, case and whitespace; retain Vietnamese accents."""
-    if value is None:
-        return ''
-    return re.sub(r'\s+', ' ', unicodedata.normalize('NFC', str(value))).strip().casefold()
 
 def location_dimension(spark, universities):
     """Read shared province keys; never create or modify shared dimensions."""
     shared = spark.read.format('delta').load(SHARED_LOCATION)
-    # Current shared schema uses location_name; accept the older province_name.
-    name_column = 'location_name' if 'location_name' in shared.columns else 'province_name'
-    required = {'location_key', 'location_id', name_column}
+    required = {'location_key', 'location_id', 'province_name'}
     if not required.issubset(shared.columns):
         raise ValueError('Shared dim_location schema mismatch; run shared Gold first')
     assert_unique(shared, 'location_key', 'shared.dim_location')
@@ -80,7 +123,7 @@ def location_dimension(spark, universities):
     for row in shared.select(*sorted(required)).collect():
         keys[row.location_id] = row.location_key
         if row.location_key != '0':
-            add(row[name_column], row.location_id)
+            add(row.province_name, row.location_id)
             add(row.location_id, row.location_id)
     root = os.getenv('SHARED_MAPPING_ROOT', '/opt/airflow/configs/mappings').rstrip('/')
     for row in spark.read.option('header', True).csv(f'{root}/location_aliases.csv').collect():
@@ -144,6 +187,7 @@ def build(spark):
                 dim_p.join(dimension.select(fk), fk, 'left_anti').limit(1).count():
             raise ValueError(f'dim_program: invalid {fk}')
 
+    # Shared calendar is the single source of date keys.
     dim_d = spark.read.format('delta').load(SHARED_DATE)
     assert_unique(dim_d, 'date_key', 'shared.dim_date')
     assert_unique(dim_d, 'full_date', 'shared.dim_date')
@@ -154,10 +198,13 @@ def build(spark):
                             F.col('announcement_date').cast('date').isNull()).limit(1).count():
         raise ValueError('Invalid announcement_date in Silver')
 
+    # Prevent accidental row multiplication: university/year -> at most one date.
     ann = announcements.select('university_id', 'admission_year', 'announcement_date')
     if ann.groupBy('university_id', 'admission_year').count().filter('count > 1').limit(1).count():
         raise ValueError('Multiple announcement dates for one university/year; resolve before fact join')
 
+    # Admission code is preserved in both fact and program dimension.
+    # program -> university and major keys must be resolvable.
     p_fk = programs.select('program_id', 'university_id', 'major_id')
     f = (admissions.join(p_fk, 'program_id', 'left')
          .join(ann, ['university_id', 'admission_year'], 'left')
@@ -175,6 +222,8 @@ def build(spark):
         if f.join(dimension.select(fk), fk, 'left_anti').limit(1).count():
             raise ValueError(f'fact_admission: {fk} not found in dimension')
 
+    # Additive quota measure: one shared quota is allocated to ONE representative
+    # admission row, not to every member. Keep original quota NULL for members.
     shared = f.filter(F.col('quota_group_id').isNotNull())
     group_stats = shared.groupBy('quota_group_id').agg(
         F.count('*').alias('member_count'),
@@ -195,6 +244,8 @@ def build(spark):
             F.when(F.col('quota_group_id').isNull(), F.col('quota'))
              .when(F.col('admission_id') == F.col('representative_admission_id'), F.col('group_quota'))
              .otherwise(F.lit(0)))
+          # Fee midpoint and spread; missing/invalid amounts stay NULL.
+          # For explicitly free tuition, the interval is exactly 0.
           .withColumn('tuition_avg',
               F.when(F.col('tuition_is_free') == True, F.lit(0.0))
                .when(F.col('tuition_min').isNotNull() & F.col('tuition_max').isNotNull()
@@ -211,6 +262,7 @@ def build(spark):
                   'tuition_avg', 'loaded_at'))
     assert_unique(f, 'admission_fact_key', 'fact_admission')
 
+    # Validate before publishing outputs; write fact last.
     for name, df, key in [('dim_university', dim_u, 'university_key'),
                           ('dim_major', dim_m, 'major_key'),
                           ('dim_program', dim_p, 'program_key')]:
@@ -219,19 +271,30 @@ def build(spark):
     write(f, f'{GOLD}/fact_admission')
     print(f'[GOLD] PASS: fact_admission = {f.count()} rows')
 
-def main(argv=None):
+
+def main():
+    """Build Gold hoặc chỉ đăng ký bảng đã có (dùng trong Airflow)."""
     import argparse
-    parser = argparse.ArgumentParser(description="Build and validate Education Gold Delta; registration uses register_trino.py.")
-    parser.parse_args(argv)
+
+    parser = argparse.ArgumentParser(description="Education Gold Delta pipeline")
+    parser.add_argument(
+        "--register-only",
+        action="store_true",
+        help="Chỉ đăng ký bảng vào Hive Metastore, không build lại Gold",
+    )
+    args = parser.parse_args()
+
     spark = spark_session()
     try:
-        build(spark)
-        print(
-            "GOLD Education build finished",
-            flush=True,
-        )
+        if args.register_only:
+            register_gold_tables(spark)
+        else:
+            print("[GOLD] Starting Gold warehouse build...")
+            build(spark)
+            print("[GOLD] Build finished; run Gold DQ before registration")
     finally:
         spark.stop()
+
 
 if __name__ == '__main__':
     main()

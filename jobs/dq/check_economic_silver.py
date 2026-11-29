@@ -1,3 +1,8 @@
+"""Economy Silver read-only DQ, optimized for the small 18-CSV dataset.
+
+No Spark union of 18 unpivoted tables, no large join, no Delta source_column
+IN predicate. Compare bounded records on the driver (default max 100,000).
+"""
 import hashlib
 import os
 import re

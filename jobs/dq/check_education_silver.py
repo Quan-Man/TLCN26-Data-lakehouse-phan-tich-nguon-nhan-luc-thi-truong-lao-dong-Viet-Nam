@@ -1,3 +1,6 @@
+"""Read-only Data Quality checks for Education Silver Delta tables.
+Run: python /opt/airflow/jobs/dq/check_education_silver.py
+"""
 import os
 import sys
 from pathlib import Path
@@ -31,6 +34,7 @@ EXPECTED_SHARED_GROUP_NAMES = {
     2024: 'Chương trình Chuyển tiếp Quốc tế - chỉ tiêu chung 150',
     2026: 'Chương trình liên kết quốc tế - chỉ tiêu chung 150',
 }
+
 
 def main():
     spark = spark_session()
@@ -118,6 +122,7 @@ def main():
               a.filter((F.col('tuition_is_free') == True) &
                        ((F.col('tuition_min') != 0) | (F.col('tuition_max') != 0))).count())
 
+        # Tuition status/unit consistency (REVIEW and MISSING may legitimately have NULL amounts).
         valid_units = ['CREDIT', 'SEMESTER', 'MONTH', 'YEAR', 'COURSE']
         valid_statuses = ['PARSED', 'ESTIMATED', 'REVIEW', 'MISSING', 'FREE']
         check('tuition invalid status', a.filter(
@@ -143,6 +148,9 @@ def main():
         check('tuition free flag inconsistent with status', a.filter(
             (F.col('tuition_is_free') == True) & (F.col('tuition_status') != 'FREE')).count())
 
+        # Validate each reviewed QSB shared-quota pool independently by year.
+        # A code may legitimately appear in both years; only duplicates within
+        # the same pool are invalid. Never count 150 per admission row.
         qsb = u.filter(F.col('university_code') == 'QSB').select('university_id').distinct()
         shared = a.filter(F.col('quota_status') == 'SHARED')
         expected_ids = []
@@ -179,6 +187,7 @@ def main():
         check('Total SHARED admission count mismatch',
               abs(shared.count() - sum(map(len, EXPECTED_SHARED_CODES_BY_YEAR.values()))))
 
+        # Informational only: absent admission_code and unresolved tuition are legitimate source limitations.
         print(f'\nINFO: admissions rows={a.count()}, announcements rows={d.count()}', flush=True)
         print(f'INFO: quota REVIEW rows={a.filter(F.col("quota_status") == "REVIEW").count()}', flush=True)
         print(f'INFO: tuition REVIEW rows={a.filter(F.col("tuition_status") == "REVIEW").count()}', flush=True)
@@ -194,6 +203,7 @@ def main():
     if failures:
         sys.exit(1)
     print('DQ SILVER EDUCATION: PASS', flush=True)
+
 
 if __name__ == '__main__':
     main()

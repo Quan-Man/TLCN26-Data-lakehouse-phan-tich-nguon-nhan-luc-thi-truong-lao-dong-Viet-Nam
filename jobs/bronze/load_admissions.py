@@ -284,11 +284,6 @@ def load_university_admissions(**context):
     finally:
         spark.stop()
 
-
-# =========================================================
-# 6. TASK 2: ADMISSION DATES
-# =========================================================
-
 def load_admission_dates(**context):
 
     spark = get_spark()
@@ -336,9 +331,3 @@ def load_admission_dates(**context):
 
     finally:
         spark.stop()
-
-
-# =========================================================
-# 7. AIRFLOW DAG
-# =========================================================
-

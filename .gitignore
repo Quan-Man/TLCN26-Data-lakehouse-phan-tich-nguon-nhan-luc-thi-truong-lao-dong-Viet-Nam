@@ -5,3 +5,11 @@ validation-local.txt
 /data/bronze/
 /data/silver/
 /data/gold/
+/data/audit/
+/dashboard_export_*/
+!/dashboard_export_*
+/data/ml/
+/data/ml_airflow/
+/data/ml_config_review/
+/data/ml_inputs/
+/data/dq_reports/
