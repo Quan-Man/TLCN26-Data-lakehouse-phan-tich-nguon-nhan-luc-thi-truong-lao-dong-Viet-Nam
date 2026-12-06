@@ -50,23 +50,18 @@ with DAG(
             "python -m jobs.gold.build_jobs_gold "
             f"--silver-root {JOBS_SILVER_ROOT} "
             f"--shared-root {SHARED_ROOT} "
-            f"--gold-root {JOBS_GOLD_ROOT} "
-            "--no-bridges "
-            "--replace-fact-schema"
+            f"--gold-root {JOBS_GOLD_ROOT} --no-bridges"
         ),
     )
-
 
     # Build fact_job_skill
     build_job_skill = BashOperator(
         task_id="build_job_skill",
         bash_command=(
             "cd /opt/airflow && "
-            "python -m jobs.gold.build_fact_job_skill "
-            "--replace-fact-schema"
+            "python -m jobs.gold.build_fact_job_skill"
         ),
     )
-
 
     # Build bridge_job_location
     build_bridge_job = BashOperator(
