@@ -1,4 +1,3 @@
-"""Normalize the 18 raw Delta tables; no fabricated values or provenance."""
 import os, re, csv, hashlib, unicodedata
 from pyspark.sql import SparkSession, functions as F, types as T
 from decimal import Decimal, InvalidOperation, localcontext

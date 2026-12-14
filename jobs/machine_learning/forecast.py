@@ -6,8 +6,9 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
-from .errors import InsufficientDataError
 
+class InsufficientDataError(ValueError):
+    pass
 
 def run(prepared, config):
     panel = prepared['panel'].sort_values(['group_code','month']).copy()

@@ -1,9 +1,3 @@
-"""Validate job/skill Gold snapshots and block publication on any violation.
-
-The local-batch adapter bounds every input before collecting it on the driver.
-An exact current Silver pair-set comparison includes optional skills and jobs
-whose edited skill set is empty. Historical input also checks retained jobs.
-"""
 from __future__ import annotations
 
 import argparse

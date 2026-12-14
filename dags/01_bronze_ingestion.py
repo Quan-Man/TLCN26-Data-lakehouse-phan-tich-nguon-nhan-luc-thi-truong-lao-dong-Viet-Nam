@@ -1,4 +1,3 @@
-
 from datetime import timedelta
 
 import pendulum
@@ -31,8 +30,7 @@ with DAG(
         task_id="load_job_postings",
         bash_command=(
             "cd /opt/airflow && "
-            "python /opt/airflow/jobs/bronze/load_job_posting.py "
-            "--minio --bucket bronze --prefix job_posting --create-bucket"
+            "python /opt/airflow/jobs/bronze/sync_job_tracker.py"
         ),
     )
 

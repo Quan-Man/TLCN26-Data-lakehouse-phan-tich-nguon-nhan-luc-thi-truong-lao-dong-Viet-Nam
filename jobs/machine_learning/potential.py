@@ -4,7 +4,9 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 from sklearn.metrics import silhouette_score
 from .gap import annual
-from .errors import InsufficientDataError
+
+class InsufficientDataError(ValueError):
+    pass
 
 def run(prepared, config):
     out,_,year=annual(prepared,config)

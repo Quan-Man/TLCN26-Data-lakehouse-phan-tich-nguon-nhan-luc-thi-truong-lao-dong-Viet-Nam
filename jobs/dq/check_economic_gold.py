@@ -1,4 +1,3 @@
-"""Read-only reconciliation of published single-fact Economy Gold."""
 from pyspark.sql import functions as F
 from jobs.gold.build_economy_gold import spark_session, candidate, GOLD_TABLES, validate_outputs, FACT, FACT_COLUMNS
 

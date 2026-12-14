@@ -27,6 +27,7 @@ with DAG(
     # JOBS SILVER
     build_job_silver = BashOperator(
         task_id="build_job_silver",
+        pool="jobs_etl_serial",
         bash_command=(
             "cd /opt/airflow && "
             "python /opt/airflow/jobs/silver/"

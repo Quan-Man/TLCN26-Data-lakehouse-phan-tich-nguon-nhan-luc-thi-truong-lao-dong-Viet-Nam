@@ -28,6 +28,8 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.normalization import normalize_whitespace
+from common.job_snapshot_state import prior_status, apply_status
+from common import job_snapshot_state
 
 def canonical_hash(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
@@ -366,7 +368,8 @@ def extract_job_info(job_id, payload, normalizer):
     for field, source in [("requirements_raw", "requirements"), ("description_raw", "description")]:
         text = clean_multiline(payload.get(source, payload.get(field)))
         if text:
-            fields.append((field, text, "DICTIONARY", normalizer.find(text)))
+            if not getattr(normalizer, 'ner_extractor', None):
+                fields.append((field, text, "DICTIONARY", normalizer.find(text)))
     selected = {}
     for field, text, method, matches in fields:
         for match in matches:
@@ -378,6 +381,10 @@ def extract_job_info(job_id, payload, normalizer):
             selected[sid] = dict(job_id=job_id, skill_id=sid, raw_skill_text=evidence,
                 is_required=None, required_level=None,
                 years_required=None, confidence_score=None)
+    if getattr(normalizer, 'ner_extractor', None):
+        texts = [clean_multiline(payload.get(k, payload.get(k+'_raw'))) for k in ('requirements','description')]
+        for item in normalizer.ner_extractor.extract(job_id, texts):
+            selected[item['skill_id']] = item
     return [selected[sid] for sid in sorted(selected)]
 
 class LocationNormalizer:
@@ -500,6 +507,7 @@ COMMON = {
         'source_requirement_items':'array', 'raw_id':'string!', 'ingestion_batch_id':'string!', 'source_file':'string!',
         'source_record_index':'int!', 'ingested_at':'timestamp', 'data_quality_flags':'array!',
         'unresolved_location_labels':'array!', 'business_hash':'string!',
+        'gold_process':'boolean!', 'gold_content_hash':'string!', 'gold_processed_at':'timestamp',
     },
     'companies': {'company_id':'string!', 'company_name':'string!', 'normalized_name':'string!', 'source_name':'string!', 'identity_status':'string!'},
     'job_locations': {'job_id':'string!', 'location_id':'string!', 'location_name':'string!'},
@@ -829,7 +837,7 @@ def transform_job(envelope, processed_at, skill_normalizer, location_normalizer)
     row['record_status'] = ('EXPIRED' if expiration < day else 'WITHIN_DEADLINE') if expiration and day else 'UNKNOWN'
     row['data_quality_flags'] = sorted(set(flags))
     excluded = {'processed_at','crawled_at','record_status','raw_id','ingestion_batch_id','source_file',
-                'source_record_index','ingested_at','business_hash'}
+                'source_record_index','ingested_at','business_hash','gold_process','gold_content_hash','gold_processed_at'}
     row['business_hash'] = canonical_hash({k:v for k,v in row.items() if k not in excluded})
     return row,company,location_rows,skills
 
@@ -927,7 +935,7 @@ def deduplicate_business_jobs(entries):
         if len(items) > 1:
             job['data_quality_flags'] = sorted(set(job['data_quality_flags']) | {'BUSINESS_DUPLICATE_MERGED'})
         excluded = {'processed_at','crawled_at','record_status','raw_id','ingestion_batch_id','source_file',
-                    'source_record_index','ingested_at','business_hash'}
+                    'source_record_index','ingested_at','business_hash','gold_process','gold_content_hash','gold_processed_at'}
         job['business_hash'] = canonical_hash({k:v for k,v in job.items() if k not in excluded})
         # Latest version only: avoid attributing obsolete skills/locations to it.
         locs = [dict(r, job_id=job['job_id']) for r in locs]
@@ -965,9 +973,41 @@ def deduplicate_business_jobs(entries):
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger('silver.jobs')
 
+# Checkpoint da danh gia o vong 500; duong dan tuong doi voi thu muc project,
+# khong phu thuoc vao thu muc lam viec hay duong dan tuyet doi cua Windows.
+DEFAULT_NER_CHECKPOINT = ROOT / 'data' / 'nlp' / 'models_ai_trial' / 'round_000500' / 'model'
+
+
+def resolve_ner_checkpoint():
+    """Use the trained local checkpoint by default; allow an explicit override."""
+    override = os.getenv('JOBS_NER_MODEL', '').strip()
+    checkpoint = Path(override).expanduser() if override else DEFAULT_NER_CHECKPOINT
+    if not checkpoint.is_absolute():
+        checkpoint = ROOT / checkpoint
+    checkpoint = checkpoint.resolve()
+    # Fail closed: do not publish Silver with the dictionary fallback by accident.
+    if not checkpoint.is_dir() or not (checkpoint / 'config.json').is_file():
+        raise FileNotFoundError(
+            f'Khong tim thay checkpoint NER hop le: {checkpoint}. '
+            'Kiem tra thu muc model va config.json; neu chay Docker, '
+            'mount thu muc model vao container. '
+            'Co the doi checkpoint bang JOBS_NER_MODEL.'
+        )
+    return str(checkpoint)
+
+
+def configure_skill_extractor(skills):
+    checkpoint = resolve_ner_checkpoint()
+    sys.path.insert(0, str(ROOT))
+    from jobs.nlp.skill_embedding import SkillExtractor
+    skills.ner_extractor = SkillExtractor(skills, checkpoint)
+    LOG.info('NLP enabled: NER checkpoint=%s; SBERT threshold=%.3f; margin=%.3f',
+             checkpoint, skills.ner_extractor.matcher.threshold,
+             skills.ner_extractor.matcher.margin)
+
 def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'data/silver/jobs',
                  mapping_dir=ROOT/'configs/mappings', location_policy='strict', output_format='jsonl',
-                 upload=False, bucket='silver', prefix='jobs', create_bucket=False):
+                 upload=False, bucket='silver', prefix='jobs', create_bucket=False, incoming_batch=None):
     output_dir, mapping_dir = Path(output_dir).resolve(),Path(mapping_dir).resolve()
     effective_format = 'parquet' if upload else output_format
     if effective_format not in {'jsonl','parquet','both'}: raise ValueError('Unsupported output format')
@@ -975,8 +1015,9 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         try: import pyarrow  # noqa: F401
         except ImportError as exc: raise RuntimeError('Cài pyarrow trong requirements-silver.txt trước khi xuất Parquet') from exc
     skills = SkillNormalizer(mapping_dir/'skill_dictionary.csv',mapping_dir/'skill_aliases.csv')
+    configure_skill_extractor(skills)
     locations = LocationNormalizer(mapping_dir/'location_dictionary.csv',mapping_dir/'location_aliases.csv',location_policy)
-    incoming,inputs = read_bronze(bronze_dir)
+    incoming,inputs = read_bronze(bronze_dir) if incoming_batch is None else incoming_batch
     output_dir.mkdir(parents=True,exist_ok=True)
     lock = output_dir/'.writer.lock'
     try: lock.mkdir()
@@ -984,6 +1025,7 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
     stage = None
     try:
         previous = []
+        previous_dir = None
         latest = output_dir/'latest.json'
         if latest.exists():
             pointer = json.loads(latest.read_text())
@@ -994,6 +1036,7 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
             if file_hash(state_path) != previous_manifest['files']['state/winners.jsonl']['sha256']:
                 raise ValueError('Previous Silver state checksum mismatch')
             previous = list(read_jsonl(state_path))
+        previous_status = prior_status(previous_dir)
         # Bỏ envelope giống hệt do đọc lại batch cũ; business duplicate vẫn được báo.
         unique = {canonical_hash(row):row for row in previous+incoming}
         winners,duplicates,quarantine = deduplicate_jobs(unique.values())
@@ -1036,6 +1079,7 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         canonical, business_audit = deduplicate_business_jobs(successful)
         for job,company,locs,job_skills,envelope in canonical:
             job_id = job['job_id']
+            apply_status(job, company, locs, job_skills, previous_status, canonical_hash)
             tables['job_postings'].append(job)
             tables['job_locations'].extend(locs)
             tables['job_skills'].extend(job_skills)
@@ -1105,6 +1149,8 @@ def main(argv=None):
     parser.add_argument('--location-policy',choices=['strict','reference'],default='strict')
     parser.add_argument('--format',choices=['jsonl','parquet','both'],default='jsonl')
     parser.add_argument('--bronze-uri',help='Đọc từ s3://bronze/job_posting; thay cho --input-dir')
+    parser.add_argument('--reprocess',action='store_true',help='Rebuild from retained state for new NLP model/schema')
+    parser.add_argument('--legacy-bronze',action='store_true',help='Read historical JSONL Bronze manifests instead of new Parquet')
     parser.add_argument('--minio',action='store_true',help='Upload snapshot và cập nhật current/ trên MinIO')
     parser.add_argument('--bucket',default='silver')
     parser.add_argument('--prefix',default='jobs')
@@ -1115,7 +1161,10 @@ def main(argv=None):
         options = dict(output_dir=args.output_dir,mapping_dir=args.mapping_dir,
             location_policy=args.location_policy,output_format=args.format,upload=args.minio,
             bucket=args.bucket,prefix=args.prefix,create_bucket=args.create_bucket)
-        if args.bronze_uri:
+        if args.bronze_uri and not args.legacy_bronze:
+            from silver import incremental_jobs
+            final = incremental_jobs.run(sys.modules[__name__], args.bronze_uri, options, args.reprocess)
+        elif args.bronze_uri:
             with tempfile.TemporaryDirectory(prefix='bronze_jobs_') as tmp:
                 download_bronze(args.bronze_uri,Path(tmp))
                 final,_ = run_pipeline(Path(tmp),**options)

@@ -1,6 +1,3 @@
-"""Read-only Gold Education Data Quality checks.
-Run: cd /opt/airflow && python -m jobs.dq.check_education_gold
-"""
 import os
 from pyspark.sql import functions as F
 from jobs.silver.clean_admissions import spark_session

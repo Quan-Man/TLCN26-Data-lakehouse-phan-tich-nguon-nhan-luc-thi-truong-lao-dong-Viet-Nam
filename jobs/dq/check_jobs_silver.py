@@ -21,7 +21,7 @@ TABLES = ("job_postings", "companies", "job_locations", "job_skills")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 HASH_EXCLUDED = {"processed_at", "crawled_at", "record_status", "raw_id",
                  "ingestion_batch_id", "source_file", "source_record_index",
-                 "ingested_at", "business_hash"}
+                 "ingested_at", "business_hash", "gold_process", "gold_content_hash", "gold_processed_at"}
 
 def json_default(value):
     if isinstance(value, Decimal):
@@ -487,6 +487,10 @@ def row_rules(frame, schemas, processed_at, table, issues):
         status = (F.when(c('expiration_date').isNull() | c('crawled_at').isNull(), 'UNKNOWN')
                   .when(c('expiration_date') < observed_day, 'EXPIRED').otherwise('WITHIN_DEADLINE'))
         add('RECORD_STATUS', ~c('record_status').eqNullSafe(status))
+        if 'gold_process' in frame.columns:
+            add('GOLD_STATUS_NULL', c('gold_process').isNull(), 'gold_process')
+            add('GOLD_STATUS_TIMESTAMP', (c('gold_process') & c('gold_processed_at').isNull()) | (~c('gold_process') & c('gold_processed_at').isNotNull()), 'gold_processed_at')
+            add('GOLD_HASH_INVALID', c('gold_content_hash').isNull() | ~c('gold_content_hash').rlike('^[0-9a-f]{64}$'), 'gold_content_hash')
         if 'business_hash' in frame.columns:
             digest = F.udf(business_digest, T.StringType())
             names = [n for n in frame.columns if not n.startswith('_dq_')]

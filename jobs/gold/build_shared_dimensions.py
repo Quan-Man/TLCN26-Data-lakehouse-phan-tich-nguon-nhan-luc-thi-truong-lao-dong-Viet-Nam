@@ -368,7 +368,7 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
 
 
 DATE_FIELDS = ('date_key', 'full_date', 'day_number', 'day_name', 'week_number',
-               'iso_year', 'month_number', 'month_name', 'quarter_number',
+               'month_number', 'month_name', 'quarter_number',
                'year_number', 'year_month', 'year_quarter', 'academic_year', 'is_weekend')
 
 
@@ -393,7 +393,6 @@ def observed_date_rows(days: Iterable[date], academic_start_month: int = 9) -> l
         'day_number': 1,
         'day_name': 'Unknown',
         'week_number': 0,
-        'iso_year': 1900,
         'month_number': 1,
         'month_name': 'Unknown',
         'quarter_number': 1,
@@ -497,7 +496,7 @@ def dimension_schema(spec: DimensionSpec):
 
 def date_schema():
     from pyspark.sql.types import StructType, StructField, StringType, DateType, IntegerType, BooleanType
-    integers = {'date_key', 'day_number', 'week_number', 'iso_year', 'month_number',
+    integers = {'date_key', 'day_number', 'week_number', 'month_number',
                 'quarter_number', 'year_number'}
     return StructType([StructField(column,
         DateType() if column == 'full_date' else BooleanType() if column == 'is_weekend'

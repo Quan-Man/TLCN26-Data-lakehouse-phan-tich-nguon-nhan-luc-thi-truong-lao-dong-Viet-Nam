@@ -1,7 +1,4 @@
 version: 1
-
-# Canonical Delta publish catalog. Locations use the bucket names configured in MinIO.
-# publish_order is ascending; dimensions precede facts, then derived aggregates.
 tables:
   - name: job_posting
     layer: bronze

@@ -1,6 +1,3 @@
-"""Read-only Data Quality checks for Education Silver Delta tables.
-Run: python /opt/airflow/jobs/dq/check_education_silver.py
-"""
 import os
 import sys
 from pathlib import Path

@@ -1,4 +1,3 @@
-"""Append versioned results to Delta via Trino; completion marker written last."""
 import math
 import re
 import numpy as np

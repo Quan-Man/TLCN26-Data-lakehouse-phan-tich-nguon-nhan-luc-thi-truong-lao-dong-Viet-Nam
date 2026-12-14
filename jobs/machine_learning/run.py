@@ -8,8 +8,9 @@ import pandas as pd
 from .inputs import connect, extract, save_inputs, load_inputs, load_config, prepare
 from . import forecast, gap, potential
 from .publish import publish
-from .errors import InsufficientDataError
 
+class InsufficientDataError(ValueError):
+    pass
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
