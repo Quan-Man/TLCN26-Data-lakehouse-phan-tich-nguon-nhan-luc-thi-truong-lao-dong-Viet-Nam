@@ -1,6 +1,3 @@
-"""Restore durable MinIO Silver state; acknowledge a checked Gold snapshot.
-Keep existing Parquet snapshot contract and checksums. Single pipeline writer only.
-"""
 from __future__ import annotations
 import hashlib
 import json

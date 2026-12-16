@@ -25,7 +25,9 @@ def run(clean_jobs, uri, options, reprocess=False):
             schema = json.loads((previous/'manifest.json').read_text())
             import pyarrow.parquet as pq
             path=previous/'job_postings.parquet'
-            reprocess = not path.exists() or 'gold_process' not in pq.read_schema(path).names
+            pointer = json.loads((output/'latest.json').read_text())
+            reprocess = (not pointer.get('delta_tables') or not path.exists()
+                         or 'gold_process' not in pq.read_schema(path).names)
         if not pending and previous is None:
             raise ValueError('No Bronze Parquet and no previous Silver state')
         if not pending and not reprocess:
