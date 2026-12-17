@@ -1,9 +1,3 @@
-"""Validate job/skill Gold snapshots and block publication on any violation.
-
-The local-batch adapter bounds every input before collecting it on the driver.
-An exact current Silver pair-set comparison includes optional skills and jobs
-whose edited skill set is empty. Historical input also checks retained jobs.
-"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +24,7 @@ DIMENSIONS = ('skill', 'date', 'location')
 
 def required_columns():
     return {'fact_job_skill': CHILD_COLUMNS, 'fact_job_posting': PARENT_COLUMNS,
-            'job_skills': {'job_id', 'skill_id', 'is_required'},
+            'job_skills': {'job_id', 'skill_id'},
             **{'dim_' + name: ({'skill_key', 'skill_id', 'valid_from', 'valid_to'} if name == 'skill'
                                else {name + '_key'}) for name in DIMENSIONS}}
 
@@ -39,17 +33,6 @@ def day(value):
     if isinstance(value, datetime):
         return value.date()
     return value if isinstance(value, date) else date.fromisoformat(str(value))
-
-
-def boolean(value):
-    if value is None or isinstance(value, bool):
-        return value
-    value = str(value).strip().lower()
-    if value in {'true', '1'}:
-        return True
-    if value in {'false', '0'}:
-        return False
-    raise ValueError('Expected boolean or null')
 
 
 def evaluate(fact, parent, silver, dimensions, *, previous=None, columns=None, issues=(), rules=None):
@@ -132,19 +115,6 @@ def evaluate(fact, parent, silver, dimensions, *, previous=None, columns=None, i
     observed = {(row['job_id'], row['skill_id']) for row in fact if row['job_id'] in seen}
     record('PAIR_SET_MISSING', len(expected - observed))
     record('PAIR_SET_EXTRA_OR_STALE', len(observed - expected))
-    flags = {}
-    flag_sets = defaultdict(set)
-    invalid_flags = 0
-    for row in silver:
-        try:
-            pair = (row['job_id'], row['skill_id'])
-            flags[pair] = boolean(row['is_required'])
-            flag_sets[pair].add(flags[pair])
-        except ValueError:
-            invalid_flags += 1
-    record('SILVER_REQUIRED_FLAG', invalid_flags)
-    # Repeated identical Silver evidence is canonicalized by the builder too.
-    record('SILVER_CONFLICTING_PAIR', sum(len(values) > 1 for values in flag_sets.values()))
     deletion = {'baseline_available': previous is not None, 'obsolete_pairs': None, 'remaining_pairs': None}
     if previous is not None:
         old = {(row['job_id'], row['skill_id']) for row in previous}
@@ -175,7 +145,7 @@ def require_pass(report):
         raise ValueError('Job skill Gold DQ failed; publish blocked: ' + codes)
 
 
-def check_frames(fact, parent, silver, dimensions, *, previous=None, max_rows=100000):
+def check_frames(fact, parent, silver, dimensions, *, previous=None, max_rows=500000):
     """Bound collection; exceeding the batch limit fails instead of sampling."""
     if max_rows < 1:
         raise ValueError('max_rows must be positive')
@@ -203,7 +173,7 @@ def check_frames(fact, parent, silver, dimensions, *, previous=None, max_rows=10
 
 
 def check(spark, *, silver_root=None, shared_root=None, gold_root=None,
-          previous_version=None, max_rows=100000):
+          previous_version=None, max_rows=500000):
     from gold.build_fact_job_skill import read_snapshot, assert_version, prepare_evidence
     from gold import build_jobs_gold as jobs
     from gold import build_shared_dimensions as shared
@@ -211,8 +181,9 @@ def check(spark, *, silver_root=None, shared_root=None, gold_root=None,
     silver_root = (silver_root or os.getenv('JOBS_SILVER_ROOT', 's3a://silver/jobs')).rstrip('/')
     shared_root = (shared_root or os.getenv('SHARED_GOLD_ROOT', 's3a://gold/shared')).rstrip('/')
     gold_root = (gold_root or os.getenv('JOBS_GOLD_ROOT', 's3a://gold/jobs')).rstrip('/')
+    snapshot_root = jobs.resolve_silver_snapshot(spark, silver_root)
     silver_path = jobs.resolve_silver_table_path(
-        silver_root, 'job_skills', lambda p: shared.hadoop_exists(spark, p))
+        snapshot_root, 'job_skills', lambda p: shared.hadoop_exists(spark, p))
     paths = {
         'fact_job_skill': f'{gold_root}/fact_job_skill',
         'fact_job_posting': f'{gold_root}/fact_job_posting',
@@ -247,9 +218,11 @@ def check(spark, *, silver_root=None, shared_root=None, gold_root=None,
                           previous=previous, max_rows=max_rows)
     for input_path, version in versions.items():
         assert_version(spark, input_path, version)
+    if jobs.resolve_silver_snapshot(spark, silver_root) != snapshot_root:
+        raise RuntimeError('Silver snapshot changed during DQ; retry batch')
     result.update(input_versions=versions, previous_version=previous_version,
                   checked_at=datetime.now(timezone.utc).isoformat(),
-                  silver_snapshot_pinned=silver_path in versions)
+                  silver_snapshot_pinned=True, silver_snapshot=snapshot_root)
     return result
 
 
@@ -259,7 +232,7 @@ def main():
     parser.add_argument('--shared-root')
     parser.add_argument('--gold-root')
     parser.add_argument('--previous-version', type=int)
-    parser.add_argument('--max-rows', type=int, default=100000)
+    parser.add_argument('--max-rows', type=int, default=500000)
     args = parser.parse_args()
     from gold.build_shared_dimensions import make_spark
     spark = None

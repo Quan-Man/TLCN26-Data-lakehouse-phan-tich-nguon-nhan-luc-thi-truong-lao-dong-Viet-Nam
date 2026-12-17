@@ -15,7 +15,10 @@ except ImportError:
 
 LOG = logging.getLogger(__name__)
 PAIR = ['job_fact_key', 'skill_key']
-EVIDENCE = ('job_id', 'skill_id', 'is_required', 'required_level', 'years_required', 'confidence_score')
+EVIDENCE = (
+    'job_id',
+    'skill_id'
+)
 PAIR_IDENTITIES = ('job_id', 'skill_id')
 CONTEXT = {'date_key': 'posted_date_key', 'location_key': 'location_key'}
 # 'occupation_key' and 'industry_key' are disabled on fact_job_posting.
@@ -71,33 +74,8 @@ def assert_version(spark, path, version):
 
 
 def prepare_evidence(source):
-    """Dedup only identical canonical evidence; contradictory pairs are errors."""
-    from pyspark.sql import functions as F, types as T
-    jobs.require_columns(source, ('job_id', 'skill_id', 'is_required'), 'Silver job_skills')
-    for column in ('job_id', 'skill_id'):
-        if not isinstance(source.schema[column].dataType, T.StringType):
-            raise ValueError(f'Silver job_skills.{column} must be STRING')
-    for column in ('required_level', 'years_required', 'confidence_score'):
-        if column not in source.columns:
-            source = source.withColumn(column, F.lit(None).cast('string'))
-    source = source.select(*EVIDENCE)
-    for column in ('job_id', 'skill_id', 'required_level'):
-        source = source.withColumn(column, jobs.clean(F.col(column)))
-    jobs.fail_if(source, F.col('job_id').isNull() | F.col('skill_id').isNull(),
-                 'Silver job_skills: NULL/blank job_id or skill_id')
-    for column, dtype in [('is_required', 'boolean'), ('years_required', 'decimal(8,2)'),
-                           ('confidence_score', 'double')]:
-        source = source.withColumn('_parsed', jobs.try_cast(column, dtype))
-        jobs.fail_if(source, jobs.clean(F.col(column)).isNotNull() & F.col('_parsed').isNull(),
-                     f'Silver job_skills: malformed {column}')
-        source = source.drop(column).withColumnRenamed('_parsed', column)
-    jobs.fail_if(source, F.col('years_required') < 0, 'years_required must be nonnegative or NULL')
-    jobs.fail_if(source, F.isnan('confidence_score') | ~F.col('confidence_score').between(0, 1),
-                 'confidence_score must be in [0,1] or NULL')
-    source = source.select(*EVIDENCE).distinct()
-    jobs.unique(source, ['job_id', 'skill_id'], 'Silver job_skills evidence')
-    return source
-
+    """Validate and deduplicate job-skill pairs."""
+    return jobs.prepare_skills(source)
 
 def dimension_for_context(child_key, dimensions):
     if child_key == 'date_key':

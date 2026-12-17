@@ -367,8 +367,8 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
     return result
 
 
-DATE_FIELDS = ('date_key', 'full_date', 'day_number', 'day_name', 'week_number',
-               'iso_year', 'month_number', 'month_name', 'quarter_number',
+DATE_FIELDS = ('date_key', 'full_date', 'day_number', 'day_name', 'week_number', 'iso_year',
+               'month_number', 'month_name', 'quarter_number',
                'year_number', 'year_month', 'year_quarter', 'academic_year', 'is_weekend')
 
 
@@ -393,7 +393,6 @@ def observed_date_rows(days: Iterable[date], academic_start_month: int = 9) -> l
         'day_number': 1,
         'day_name': 'Unknown',
         'week_number': 0,
-        'iso_year': 1900,
         'month_number': 1,
         'month_name': 'Unknown',
         'quarter_number': 1,
@@ -496,14 +495,28 @@ def dimension_schema(spec: DimensionSpec):
 
 
 def date_schema():
-    from pyspark.sql.types import StructType, StructField, StringType, DateType, IntegerType, BooleanType
-    integers = {'date_key', 'day_number', 'week_number', 'iso_year', 'month_number',
-                'quarter_number', 'year_number'}
-    return StructType([StructField(column,
-        DateType() if column == 'full_date' else BooleanType() if column == 'is_weekend'
-        else IntegerType() if column in integers else StringType(), True)
-        for column in DATE_FIELDS])
+    from pyspark.sql.types import (
+        StructType, StructField, StringType,
+        DateType, IntegerType, BooleanType
+    )
 
+    integers = {
+        'date_key', 'day_number', 'week_number',
+        'iso_year', 'month_number',
+        'quarter_number', 'year_number'
+    }
+
+    return StructType([
+        StructField(
+            column,
+            DateType() if column == 'full_date'
+            else BooleanType() if column == 'is_weekend'
+            else IntegerType() if column in integers
+            else StringType(),
+            True
+        )
+        for column in DATE_FIELDS
+    ])
 
 def existing_delta(spark, path: str, expected_schema):
     from delta.tables import DeltaTable
@@ -717,6 +730,17 @@ def build_shared_dimensions(spark=None, *, sources: Mapping[str, str] | None = N
                 'current_members': len(result) - 1 if name == 'location' else sum(r['is_current'] for r in result) - 1}
         # Append-only calendar: preserve existing date rows and add only new dates.
         observed_days = observed_silver_dates(spark)
+                
+        # Extend calendar range
+        start = date(2015, 1, 1)
+        end = date(2030, 12, 31)
+
+        calendar_days = {
+            start + timedelta(days=i)
+            for i in range((end - start).days + 1)
+        }
+
+        observed_days.update(calendar_days)
         path, schema = f'{output_root}/dim_date', date_schema()
         old_frame = existing_delta(spark, path, schema)
         old_dates = bounded_rows(old_frame, 100002) if old_frame is not None else None
