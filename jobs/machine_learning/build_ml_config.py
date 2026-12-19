@@ -125,6 +125,7 @@ def main():
     jobs.groupby(['month','job_title','mapping_status','matches'],dropna=False).size().rename('posting_count').reset_index().to_csv(report/'title_review.csv',index=False)
     quota.to_csv(report/'quota_coverage.csv',index=False)
     cfg['mapping_approved'] = False
+    cfg['crawl_coverage_verified'] = False
     cfg['comparison_year'] = year
     cfg['complete_months'] = []
     if year in candidates:
@@ -138,6 +139,8 @@ def main():
             if not ok: raise ValueError('Coverage gate failed; review reports and improve mappings/data, do not lower thresholds blindly')
             cfg['complete_months'] = [str(m) for m in months]
             cfg['mapping_approved'] = True
+            # Approval is an explicit human attestation, not inference from row counts.
+            cfg['crawl_coverage_verified'] = True
     elif a.approve:
         raise ValueError('No selected complete past calendar year observed in both Jobs and Education')
     out = Path(a.output)
@@ -150,3 +153,4 @@ def main():
 
 if __name__=='__main__':
     main()
+

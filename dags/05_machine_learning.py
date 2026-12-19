@@ -4,7 +4,7 @@ from airflow import DAG
 from airflow.operators.bash import BashOperator
 
 # Run-specific extract so all models consume the same raw inputs.
-INPUTS = 'data/ml_inputs'
+INPUTS = 'data/ml_inputs/{{ ts_nodash }}'
 PREFIX = ('cd /opt/airflow && OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 '
           'python -m jobs.machine_learning.run ')
 
@@ -27,6 +27,8 @@ with DAG(dag_id='05_machine_learning',
 
     sync_dashboard = BashOperator(
         task_id='sync_superset_dashboard',
+        trigger_rule='none_failed_min_one_success',
         bash_command='cd /opt/airflow && python -m jobs.machine_learning.sync_dashboard',
     )
     [train_gap, train_forecast, train_potential] >> sync_dashboard
+

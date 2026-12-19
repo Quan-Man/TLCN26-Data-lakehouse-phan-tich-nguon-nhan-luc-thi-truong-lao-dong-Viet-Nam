@@ -65,10 +65,10 @@ def main():
             df['run_id'] = run_id
             df['mapping_version'] = config['mapping_version']
             df['created_at'] = stamp
-        # Preserve the existing Trino ml_runs schema. Reason is in local status.json/log.
+        # Record the model-specific reason in both local and published metadata.
         tables['ml_runs'] = pd.DataFrame([dict(run_id=run_id,
             mapping_version=config['mapping_version'], created_at=stamp,
-            model_selection=a.model, status=status, first_month=str(prepared['months'][0]),
+            model_selection=a.model, status=status, reason=reason, first_month=str(prepared['months'][0]),
             last_month=str(prepared['months'][-1]), economy_feature_count=len(config.get('economy_series', [])))])
         for name, df in tables.items():
             df.to_csv(folder / (name + '.csv'), index=False)

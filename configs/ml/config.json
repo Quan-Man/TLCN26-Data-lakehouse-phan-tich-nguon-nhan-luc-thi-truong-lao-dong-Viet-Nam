@@ -1,5 +1,6 @@
 {
   "mapping_version": "candidate-local-groups-2025-title-review-v3",
+  "crawl_coverage_verified": false,
   "mapping_approved": true,
   "complete_months": [
     "2025-01",
@@ -55,6 +56,8 @@
   "min_mapping_coverage": 0.7,
   "min_quota_coverage": 0.7,
   "min_salary_coverage": 0.2,
+  "potential_min_postings": 10,
+  "potential_min_salary_observations": 5,
   "min_tuition_coverage": 0.5,
   "forecast_horizon": 3,
   "gap_threshold_pp": 3
