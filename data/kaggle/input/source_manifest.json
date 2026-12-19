@@ -1,0 +1,234 @@
+{
+  "dataset": "silver.jobs",
+  "status": "completed",
+  "snapshot_id": "20261216T080529_6805b626303f",
+  "processed_at": "2026-12-16T08:05:29.801610Z",
+  "format": "parquet",
+  "location_policy": "strict",
+  "skill_extraction": "ner-sbert-dynamic-v1",
+  "ner_checkpoint": "/opt/airflow/data/nlp/models_ai_trial/round_000500/model",
+  "input_manifests": [
+    {
+      "path": "job_posting/careerviet/part-00000000.parquet",
+      "sha256": "6a551d0888b1cc2c60726b097fe36dffa740c29e34c571e6cdefea54a1c40f4b",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000001.parquet",
+      "sha256": "a55077713b0f960942be23cb09876f4936332ce32e34bcf4632051af63f5b666",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000002.parquet",
+      "sha256": "bf353d8447163aee46305ba275f945f1f958d2f35ab3fa5a4d8154e7cfb53fb5",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000003.parquet",
+      "sha256": "b09f1dbe1fdea29c53c63a93b76bb1daf2405950bacd40ff0523cf44d4c0aac3",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000004.parquet",
+      "sha256": "a4ef96dfb0147d65dcf875e8245cbf77fc517f280486b379df07b34be2f03825",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000005.parquet",
+      "sha256": "97253f3dbb64b7196888017931fe73f4a1f24ff7796b42375dc4a0bf3975ed27",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000006.parquet",
+      "sha256": "19cd2d3b9fa7d11daf13b7d7cd8106d2abe0de5c95e791025c5389e91d15bcd0",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000007.parquet",
+      "sha256": "cc3faa98e8c7c34fc5fed6157649b4ea7f088ebdd82b72de3bad16d2251b35df",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000008.parquet",
+      "sha256": "3c7dd8afd751638ae1069ab691601bd3242a39cdf7aa19d9c6966c91e78f07e9",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000009.parquet",
+      "sha256": "030938ce715a8a5be47cca4764046cd32b50b0c9de90ab56898692a7ad77a485",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000010.parquet",
+      "sha256": "62d8ca4e27acd7fa0930a1a3a80da2c423e21f70a09cf5abeed79d2843d923f8",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000011.parquet",
+      "sha256": "99de51f810cee15411835e07c85d2d59fd46479f9d266ecbf560f99f0010446e",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000012.parquet",
+      "sha256": "1f290fd3fd74f339687e66829f2ec0de7f0e67984e66c61fbabd717650eb78da",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000013.parquet",
+      "sha256": "ced343dd390049835b106f09e5c263e97f18cc0fe1050b13f7e3c2a9a0ccef16",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000014.parquet",
+      "sha256": "d283a18f434c1f5670a2ba8d5125483980c6a0688c35dbf157b18e23457bb962",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000015.parquet",
+      "sha256": "304bee5796f724cfb377543bbae74652caec1fe09509920129bd0d8560a363f3",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000016.parquet",
+      "sha256": "87a246e478b55eca124e17a7daea153cd8d51810f693be49f973c7e5b516c20a",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000017.parquet",
+      "sha256": "e70058b78b8ee704f20b4f3f65d76c0ad7090c57112d9d7c6438e563792a28cb",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000018.parquet",
+      "sha256": "be4d2a56891c89b15beade2636a6d42624e1b912e30bc73298c6b3eb9ab246c0",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000019.parquet",
+      "sha256": "b415291d44e96c9db2a6128340da05e63dc87e05d0a6c7e6953a9ce4a3fa6c64",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000020.parquet",
+      "sha256": "8af3782b7470d7fd43bc8d91c91f061baff6958e99ac0d077c8714e068fe322e",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 500
+    },
+    {
+      "path": "job_posting/careerviet/part-00000021.parquet",
+      "sha256": "c0b83e6ffa6020870b25900971bc81a8ecd32fd973a84a6515fb6eff413a32a5",
+      "run_id": "c43cfa2879b3bb2cc821f857d4cb6af6",
+      "records": 457
+    },
+    {
+      "path": "job_posting/timviec365/part-00000000.parquet",
+      "sha256": "3debf34bab67f7814f296bd1e569829e2a540b12602883bd2720b48da6f251f2",
+      "run_id": "1885c2d03ac99a7cdf12ee4541df72cc",
+      "records": 500
+    },
+    {
+      "path": "job_posting/timviec365/part-00000001.parquet",
+      "sha256": "fb16d6f54e2d6b03724f33a5a5629a3874d09754ad361c4f614902078612c63c",
+      "run_id": "1885c2d03ac99a7cdf12ee4541df72cc",
+      "records": 500
+    },
+    {
+      "path": "job_posting/timviec365/part-00000002.parquet",
+      "sha256": "7e872af2da5097367a0e74ebd146f1d0e3dfa8b5fb4a235237eb8ec1202711f8",
+      "run_id": "1885c2d03ac99a7cdf12ee4541df72cc",
+      "records": 500
+    },
+    {
+      "path": "job_posting/timviec365/part-00000003.parquet",
+      "sha256": "67aae9fe7e2688a5328a7da7f7bf4b10e533a70168c4d7f4724e0f86aa5a9a06",
+      "run_id": "1885c2d03ac99a7cdf12ee4541df72cc",
+      "records": 209
+    }
+  ],
+  "code_sha256": "e141c6fcd5a787cbd0b94349b53177d8c108e77e9d372e0cde21ab35cdd68768",
+  "table_counts": {
+    "job_postings": 17430,
+    "companies": 4117,
+    "job_locations": 16722,
+    "job_skills": 235067
+  },
+  "checks": {
+    "primary_keys": true,
+    "foreign_keys": true,
+    "ranges": true
+  },
+  "files": {
+    "business_deduplication.jsonl": {
+      "sha256": "b3b9793fc0b37c24ec42542742242adf493190550b6fcfe993112f15586b1f84",
+      "bytes": 2959438
+    },
+    "companies.parquet": {
+      "sha256": "2770396550d65130ef4b66d6ba048ca4495cec73d7f8a06724cccc6bf5c78706",
+      "bytes": 456181
+    },
+    "duplicates.jsonl": {
+      "sha256": "808a279754cc6ca083b1ec28cb6712c7955d7ea02ab415d43f5529e269da9ea9",
+      "bytes": 1990405
+    },
+    "job_locations.parquet": {
+      "sha256": "d113ce04b841e0340804f14f60ce76f8aaa29bb12df33fba7a84d0a9a27c3e6d",
+      "bytes": 1056729
+    },
+    "job_postings.parquet": {
+      "sha256": "1728b2536b04766aee34381e3957e7ad6eea9f1066741fcbf1c2a5467e0b62fd",
+      "bytes": 27605829
+    },
+    "job_skills.parquet": {
+      "sha256": "6334a1b94a19acfe58c6b55c8e381380f2eeb6d233cc7f23a9a8dcab5f917b23",
+      "bytes": 22525644
+    },
+    "metrics.json": {
+      "sha256": "cd37d9053d8f4d3025292496d7a7682c352b6aa5ecb5fd7a26c9a0e6f4db49a2",
+      "bytes": 1178
+    },
+    "quarantine.jsonl": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "references/location_aliases.csv": {
+      "sha256": "ca34b3f3f05cdc927c9f1b53ade22dba1f258a56a562d5ee488f062982f183e5",
+      "bytes": 37580
+    },
+    "references/location_dictionary.csv": {
+      "sha256": "19dda4708da2b2d2b00ecec1dd25eba66b513d939a3c6e171976fc302038a7f5",
+      "bytes": 5106
+    },
+    "references/ner_skills.jsonl": {
+      "sha256": "17a2150d0a7ae44a230aecf655fb16f7c9025422923110dd561080df85ddf51f",
+      "bytes": 925067
+    },
+    "schema.json": {
+      "sha256": "abafa0b458ae846800741ce43da7bf5086dfdb969c6b7c6357ce359d603690d3",
+      "bytes": 2496
+    },
+    "state/winners.jsonl": {
+      "sha256": "d9e5d600e3b8dbf46520900e1110319ca66c297963d91cd4e400b26e5c42529b",
+      "bytes": 83696754
+    }
+  }
+}

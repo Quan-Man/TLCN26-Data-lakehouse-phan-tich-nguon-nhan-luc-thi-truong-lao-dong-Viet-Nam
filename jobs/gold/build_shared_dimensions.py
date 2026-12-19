@@ -367,6 +367,29 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
     return result
 
 
+def reconcile_skill_snapshot(source, previous, spec, as_of):
+    if spec.name != 'skill':
+        raise ValueError('Snapshot retirement is restricted to skills')
+    source = list(source)
+    if not source:
+        raise ValueError('Empty skill catalog: refusing mass retirement')
+    ids = {r[spec.id_column] for r in source}
+    rows = reconcile_dimension(source, previous, spec, as_of)
+    kept = []
+    for row in rows:
+        if row[spec.id_column] not in ids | {UNKNOWN_ID} and row['is_current']:
+            if row['valid_from'] > as_of:
+                raise ValueError('Cannot retire a future skill version')
+            if row['valid_from'] == as_of:
+                # Caller must verify retained facts before publishing this correction.
+                continue
+            row.update(valid_to=as_of, is_current=False)
+        kept.append(row)
+    rows = kept
+    validate_dimension(rows, spec)
+    return rows
+
+
 DATE_FIELDS = ('date_key', 'full_date', 'day_number', 'day_name', 'week_number', 'iso_year',
                'month_number', 'month_name', 'quarter_number',
                'year_number', 'year_month', 'year_quarter', 'academic_year', 'is_weekend')
@@ -567,7 +590,7 @@ def read_catalog(spark, path: str, spec: DimensionSpec, source_format: str = 'au
 
 
 def merge_rows(spark, path: str, rows: list[dict[str, Any]], schema,
-               key_column: str, existing: list[dict[str, Any]] | None) -> bool:
+               key_column: str, existing: list[dict[str, Any]] | None, *, delete_missing=False) -> bool:
     """One atomic merge, skip exact no-op reruns. Never delete absent keys."""
     from delta.tables import DeltaTable
     from pyspark.sql import functions as F
@@ -581,9 +604,12 @@ def merge_rows(spark, path: str, rows: list[dict[str, Any]], schema,
         frame.write.format('delta').mode('errorifexists').save(path)
     else:
         compare = ' OR '.join(f'NOT (t.`{c}` <=> s.`{c}`)' for c in frame.columns if c != key_column)
-        (DeltaTable.forPath(spark, path).alias('t')
+        merge = (DeltaTable.forPath(spark, path).alias('t')
             .merge(frame.alias('s'), F.col(f't.{key_column}') == F.col(f's.{key_column}'))
-            .whenMatchedUpdateAll(condition=compare).whenNotMatchedInsertAll().execute())
+            .whenMatchedUpdateAll(condition=compare).whenNotMatchedInsertAll())
+        if delete_missing:
+            merge = merge.whenNotMatchedBySourceDelete()
+        merge.execute()
     return True
 
 

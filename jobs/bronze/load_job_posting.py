@@ -29,7 +29,6 @@ if str(PROJECT_ROOT / "jobs") not in sys.path:
 
 
 def configured_inputs(config_path: Path, source_name: str | None = None) -> list[Path]:
-    """Resolve source globs from configs/sources.yml relative to the project root."""
     from common.settings import load_yaml
     config = load_yaml(config_path)
     sources = config.get("sources") if isinstance(config, dict) else None
@@ -200,7 +199,7 @@ def ingest_local(inputs: list[Path], output: Path, allow_control_chars: bool = F
                     raise ValueError('Existing Bronze records checksum mismatch')
             return existing, manifest
     ingested_at = now.isoformat()
-    parent = output / f"ingest_date={now.date().isoformat()}"
+    parent = output
     parent.mkdir(parents=True, exist_ok=True)
     final_dir = parent / f"run_id={run_id}"
     stage = Path(tempfile.mkdtemp(prefix=".pending_", dir=parent))
@@ -287,33 +286,63 @@ def ingest_local(inputs: list[Path], output: Path, allow_control_chars: bool = F
             spark.stop()
     return final_dir, manifest
 
-def upload_minio(run_dir: Path, output: Path, bucket: str, prefix: str,
-                 create_bucket: bool = False, settings: Settings | None = None) -> str:
+def upload_minio(run_dir: Path, output: Path, bucket: str, prefix: str, create_bucket: bool = False, settings: Settings | None = None,) -> str:
     from common.settings import Settings
-    try:
-        from minio import Minio
-    except ImportError as exc:
-        raise RuntimeError("Chưa có MinIO SDK. Cài: pip install minio") from exc
+    from minio import Minio
     settings = settings or Settings.from_env(require_minio=True)
     settings.require_minio_credentials()
-    endpoint, secure = settings.minio_endpoint, settings.minio_secure
     prefix = prefix.strip("/")
-    if not prefix or any(part in {"", ".", ".."} for part in prefix.split("/")):
+
+    if not prefix or any(
+        part in {"", ".", ".."}
+        for part in prefix.split("/")
+    ):
         raise ValueError("Prefix MinIO không hợp lệ.")
-    client = Minio(endpoint=endpoint, access_key=settings.minio_access_key,
-                   secret_key=settings.minio_secret_key, secure=secure)
-    if not client.bucket_exists(bucket_name=bucket):
-        if not create_bucket:
-            raise ValueError(f"Bucket {bucket!r} chưa có; tạo trước hoặc thêm --create-bucket.")
-        client.make_bucket(bucket_name=bucket)
-    base_key = prefix + "/" + run_dir.relative_to(Path(output).resolve()).as_posix()
-    files = sorted(path for path in run_dir.rglob("*") if path.is_file() and path.name != "manifest.json")
-    files.append(run_dir / "manifest.json")
+
+    client = Minio(
+        endpoint=settings.minio_endpoint,
+        access_key=settings.minio_access_key,
+        secret_key=settings.minio_secret_key,
+        secure=settings.minio_secure,
+    )
+
+    if not client.bucket_exists(bucket):
+        client.make_bucket(bucket)
+    base_key = prefix
+    client.remove_object(bucket, f"{base_key}/manifest.json",)
+
+    files = sorted(
+        path for path in run_dir.rglob("*")
+        if path.is_file()
+        and path.name != "manifest.json"
+    )
+
     for path in files:
-        object_name = base_key + "/" + path.relative_to(run_dir).as_posix()
-        client.fput_object(bucket_name=bucket, object_name=object_name, file_path=str(path),
-                           content_type="application/x-ndjson" if path.suffix == ".jsonl" else "application/json")
-    return f"s3://{bucket}/{base_key}"
+        object_name = (
+            f"{base_key}/"
+            f"{path.relative_to(run_dir).as_posix()}"
+        )
+
+        client.fput_object(
+            bucket_name=bucket,
+            object_name=object_name,
+            file_path=str(path),
+            content_type=(
+                "application/x-ndjson"
+                if path.suffix == ".jsonl"
+                else "application/json"
+            ),
+        )
+
+    client.fput_object(
+        bucket_name=bucket,
+        object_name=f"{base_key}/manifest.json",
+        file_path=str(run_dir / "manifest.json"),
+        content_type="application/json",
+    )
+
+    LOGGER.info("Bronze upload completed: s3://%s/%s/", bucket, base_key,)
+    return f"s3://{bucket}/{base_key}/"
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="PySpark: nạp job_posting vào Bronze JSONL local và MinIO.")
@@ -375,19 +404,22 @@ def main(argv: list[str] | None = None) -> int:
         plan = storage.prepare_ingestion(inputs, dataset="job_posting", input_root=PROJECT_ROOT)
         for item in plan["files"]:
             audit.add_input(item["source_file_id"], item["sha256"], size_bytes=item["size_bytes"], status=item["status"])
-        if not plan["has_changes"]:
-            audit.set_counts(read=0, valid=0, rejected=0, duplicate=0)
-            audit.succeed()
-            result = {"status": "unchanged", "ingested_files": 0,
-                      "unchanged_files": plan["unchanged_count"], "minio_uri": None,
-                      "audit_manifest": str(audit.path)}
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-            return 0
-        changed_inputs = [Path(item["_local_path"]) for item in plan["pending_files"]]
-        run_dir, manifest = ingest_local(changed_inputs, args.output, args.allow_control_chars,
-                                         run_id=plan["run_id"], master=args.master,
-                                         partitions=args.partitions)
-        LOGGER.info("Local hoàn tất: %s", run_dir)
+        plan["run_id"] = sha256(uuid4().bytes)
+        plan["pending_files"] = list(plan["files"])
+
+        all_inputs = [
+            Path(item["_local_path"])
+            for item in plan["pending_files"]
+        ]
+
+        run_dir, manifest = ingest_local(
+            all_inputs,
+            args.output,
+            args.allow_control_chars,
+            run_id=plan["run_id"],
+            master=args.master,
+            partitions=args.partitions,
+        )
         result = {"total_records": manifest["total_records"],
                   "source_counts": manifest["source_counts"], "manifest": str(run_dir / "manifest.json")}
         if args.minio:

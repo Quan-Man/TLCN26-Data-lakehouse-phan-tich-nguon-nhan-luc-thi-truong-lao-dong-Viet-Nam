@@ -25,7 +25,7 @@ DIMENSIONS = ('skill', 'date', 'location')
 def required_columns():
     return {'fact_job_skill': CHILD_COLUMNS, 'fact_job_posting': PARENT_COLUMNS,
             'job_skills': {'job_id', 'skill_id'},
-            **{'dim_' + name: ({'skill_key', 'skill_id', 'valid_from', 'valid_to'} if name == 'skill'
+            **{'dim_' + name: ({'skill_key', 'skill_id', 'valid_from', 'valid_to', 'is_current', 'skill_type'} if name == 'skill'
                                else {name + '_key'}) for name in DIMENSIONS}}
 
 
@@ -33,6 +33,7 @@ def day(value):
     if isinstance(value, datetime):
         return value.date()
     return value if isinstance(value, date) else date.fromisoformat(str(value))
+
 
 
 def evaluate(fact, parent, silver, dimensions, *, previous=None, columns=None, issues=(), rules=None):
@@ -100,7 +101,7 @@ def evaluate(fact, parent, silver, dimensions, *, previous=None, columns=None, i
         skill = skill_by_key.get(row['skill_key'])
         invalid_mapping += skill is None or skill['skill_id'] != row['skill_id']
         try:
-            lookup = day(job['posted_date'] if job['dimension_date_policy'] == 'posted' else job['reference_date'])
+            lookup = day(job['posted_date'] if job['dimension_date_policy'] == 'posted' else job['skill_count_as_of'])
             active = [s['skill_key'] for s in skills_by_id[row['skill_id']]
                       if day(s['valid_from']) <= lookup < day(s['valid_to'])]
             invalid_version += active != [row['skill_key']]
@@ -108,6 +109,10 @@ def evaluate(fact, parent, silver, dimensions, *, previous=None, columns=None, i
             invalid_version += 1
     record('SKILL_ID_KEY_MAPPING', invalid_mapping)
     record('SKILL_EFFECTIVE_VERSION', invalid_version)
+
+    current_skills = {r['skill_id'] for r in dimensions['skill'] if r['is_current'] and r['skill_id'] != '__UNKNOWN__'}
+    record('CURRENT_SKILL_CATALOG_MISMATCH', len(current_skills ^ {r['skill_id'] for r in silver}))
+    record('CURRENT_SKILL_TYPE_INVALID', sum(r['is_current'] and r['skill_id'] != '__UNKNOWN__' and r['skill_type'] not in ('HARD_SKILL', 'SOFT_SKILL') for r in dimensions['skill']))
 
     seen = {row['job_id'] for row in parent if row['seen_in_silver'] is True}
     retained = {row['job_id'] for row in parent if row['seen_in_silver'] is False}
@@ -222,7 +227,7 @@ def check(spark, *, silver_root=None, shared_root=None, gold_root=None,
         raise RuntimeError('Silver snapshot changed during DQ; retry batch')
     result.update(input_versions=versions, previous_version=previous_version,
                   checked_at=datetime.now(timezone.utc).isoformat(),
-                  silver_snapshot_pinned=True, silver_snapshot=snapshot_root)
+                  silver_snapshot_pinned=True)
     return result
 
 

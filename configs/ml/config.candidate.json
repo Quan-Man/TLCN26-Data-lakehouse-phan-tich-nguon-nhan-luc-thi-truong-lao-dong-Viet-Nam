@@ -1,0 +1,85 @@
+{
+  "mapping_version": "candidate-v1",
+  "mapping_approved": false,
+  "complete_months": [],
+  "title_patterns": {
+    "714": [
+      "giáo viên|giảng viên|\\bteacher\\b|\\blecturer\\b|sư phạm"
+    ],
+    "721": [
+      "thiết kế đồ họa|graphic designer|họa sĩ|\\billustrator\\b|nhạc sĩ"
+    ],
+    "722": [
+      "phiên dịch|biên dịch|\\btranslator\\b|\\binterpreter\\b"
+    ],
+    "731": [
+      "nhà kinh tế|\\beconomist\\b|nghiên cứu xã hội|chuyên viên tâm lý"
+    ],
+    "732": [
+      "phóng viên|nhà báo|\\bjournalist\\b|thủ thư|\\blibrarian\\b"
+    ],
+    "734": [
+      "kế toán|\\baccountant\\b|kiểm toán|\\bauditor\\b|marketing|nhân viên kinh doanh|sales executive|sales manager|tài chính|financial analyst|nhân sự|human resources|\\brecruiter\\b|ngân hàng"
+    ],
+    "738": [
+      "luật sư|\\blawyer\\b|\\battorney\\b|pháp chế|legal counsel"
+    ],
+    "742": [
+      "công nghệ sinh học|\\bbiotechnolog\\w*|\\bbiologist\\b"
+    ],
+    "744": [
+      "nhà hóa học|\\bchemist\\b|nhà vật lý|\\bphysicist\\b|khí tượng"
+    ],
+    "746": [
+      "nhà toán học|\\bmathematician\\b|\\bstatistician\\b|chuyên viên thống kê"
+    ],
+    "748": [
+      "lập trình|software engineer|software developer|web developer|backend|back.end developer|front.end developer|frontend|full.stack|data engineer|data analyst|data scientist|devops|kiểm thử phần mềm|software tester|an ninh mạng|cybersecurity|quản trị hệ thống|system administrator|\\bIT support\\b"
+    ],
+    "751": [
+      "kỹ thuật viên cơ khí|kỹ thuật viên điện|kỹ thuật viên điện tử|kỹ thuật viên tự động hóa"
+    ],
+    "752": [
+      "kỹ sư cơ khí|kỹ sư điện\\b|kỹ sư điện tử|kỹ sư tự động hóa|mechanical engineer|electrical engineer|electronics engineer|automation engineer|kỹ sư hóa"
+    ],
+    "754": [
+      "công nghệ thực phẩm|food technologist|kỹ sư thực phẩm|kỹ sư dệt"
+    ],
+    "758": [
+      "kiến trúc sư|\\barchitect\\b(?!\\s*(?:phần mềm|software))|kỹ sư xây dựng|civil engineer|giám sát công trình|kỹ sư kết cấu"
+    ],
+    "762": [
+      "kỹ sư nông nghiệp|\\bagronomist\\b|kỹ sư thủy sản|kỹ sư lâm nghiệp"
+    ],
+    "764": [
+      "bác sĩ thú y|\\bveterinarian\\b|thú y"
+    ],
+    "772": [
+      "bác sĩ(?! thú y)|điều dưỡng|dược sĩ|\\bpharmacist\\b|\\bnurse\\b|\\bphysician\\b|nha sĩ"
+    ],
+    "776": [
+      "công tác xã hội|social worker"
+    ],
+    "781": [
+      "hướng dẫn viên du lịch|tour guide|quản lý khách sạn|hotel manager|lễ tân khách sạn|quản lý nhà hàng"
+    ],
+    "784": [
+      "điều phối vận tải|transport coordinator|điều độ vận tải"
+    ],
+    "785": [
+      "kỹ sư môi trường|environmental engineer|quản lý môi trường"
+    ]
+  },
+  "economy_series": [],
+  "potential_economy_directions": {},
+  "curriculum_text": {},
+  "curriculum_skill_ids": {},
+  "tuition_unit": null,
+  "comparison_year": null,
+  "min_mapping_coverage": 0.7,
+  "min_quota_coverage": 0.7,
+  "min_salary_coverage": 0.2,
+  "min_tuition_coverage": 0.5,
+  "forecast_horizon": 3,
+  "gap_threshold_pp": 3
+}

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import unicodedata
+from collections import OrderedDict
 import html
 import io
 import json
 import re
 import os
+from tqdm import tqdm
 from html.parser import HTMLParser
 from urllib.parse import urlsplit, urlunsplit
 
@@ -28,6 +31,8 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.normalization import normalize_whitespace
+from common.job_snapshot_state import prior_status, apply_status
+from common import job_snapshot_state
 
 def canonical_hash(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
@@ -293,92 +298,220 @@ def as_bool(value, default=False):
     if str(value).strip().casefold() in {"0", "false", "no"}: return False
     raise ValueError("Giá trị boolean CSV không hợp lệ: " + str(value))
 
-class SkillNormalizer:
-    def __init__(self, dictionary_path, aliases_path):
+def skill_name_issue(name):
+    if not name or not any(c.isalpha() for c in name):
+        return 'NO_LETTERS'
+    if name[0] in "&'\"-,;:!?/)]}" or name[-1] in ",;:!?":
+        return 'EDGE_PUNCTUATION'
+    if any(unicodedata.category(c).startswith('C') for c in name):
+        return 'CONTROL_CHARACTER'
+    # Preserve internal dots in .NET, Node.js and version numbers.
+    if re.search(r'[.!?;:]\s+\S', name):
+        return 'POSSIBLE_CROSS_SENTENCE'
+    return None
+
+
+def valid_skill_name(name):
+    return skill_name_issue(name) is None
+
+
+def validate_skill_span(text, span, min_confidence):
+    try:
+        label = span['label']
+        a, b = span['start'], span['end']
+        score = float(span['score'])
+        raw = span['text']
+        if label not in {'HARD_SKILL', 'SOFT_SKILL'}:
+            return None, 'INVALID_LABEL'
+        if type(a) is not int or type(b) is not int or not 0 <= a < b <= len(text):
+            return None, 'INVALID_OFFSET'
+        if not min_confidence <= score <= 1:
+            return None, 'INVALID_OR_LOW_CONFIDENCE'
+        if not isinstance(raw, str) or raw != text[a:b]:
+            return None, 'SOURCE_TEXT_MISMATCH'
+        if '\n' in raw or '\r' in raw:
+            return None, 'CROSS_LINE'
+        def word_char(c):
+            return c.isalnum() or c == '_' or unicodedata.category(c).startswith('M')
+        if (a > 0 and word_char(text[a-1]) and word_char(text[a])) or (b < len(text) and word_char(text[b-1]) and word_char(text[b])):
+            return None, 'PARTIAL_WORD'
+        name = normalize_whitespace(unicodedata.normalize('NFC', raw))
+        return name, skill_name_issue(name)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None, 'MALFORMED_SPAN'
+
+
+class NLPSkillExtractor:
+    """NER extraction followed by dynamic SBERT normalization."""
+    def __init__(self, checkpoint):
+        self.checkpoint = checkpoint
+        self.ner = None
         self.skills = {}
-        for row in read_csv(dictionary_path, ["skill_id", "skill_name", "skill_category", "skill_type", "is_active"]):
-            sid, name = clean_text(row["skill_id"]), clean_text(row["skill_name"])
-            if not sid or not name or sid in self.skills:
-                raise ValueError("skill_id/skill_name rỗng hoặc trùng: " + str(sid))
-            self.skills[sid] = {**row, "skill_id":sid, "skill_name":name}
-        self.patterns = []
-        self.skipped_context_aliases = 0
-        seen = {}
-        for row in read_csv(aliases_path, ["alias", "skill_id"]):
-            alias = clean_text(row["alias"])
-            sid = clean_text(row["skill_id"])
-            if sid not in self.skills:
-                raise ValueError("Alias tham chiếu skill_id không tồn tại: " + str(sid))
-            if not alias: raise ValueError("Alias rỗng")
-            if not as_bool(self.skills[sid].get("is_active"), True): continue
-            if as_bool(row.get("requires_context")):
-                self.skipped_context_aliases += 1
+        self.cache = OrderedDict()
+        self.prefetched = {}
+        self.fresh = set()
+        self.cache_size = int(os.getenv('JOBS_NER_CACHE_SIZE', '4096'))
+        if self.cache_size < 1:
+            raise ValueError('JOBS_NER_CACHE_SIZE must be positive')
+        self.rejected_skills = []
+        self.min_confidence = float(os.getenv("JOBS_NER_MIN_CONFIDENCE", "0.75"))
+        if not 0 <= self.min_confidence <= 1:
+            raise ValueError("Invalid NER threshold")
+        self.cache_hits = 0
+        self.cache_misses = 0
+
+    def _model(self):
+        if self.ner is None:
+            from jobs.nlp.ner import SkillNER
+            self.ner = SkillNER(self.checkpoint)
+        return self.ner
+
+    def _remember(self, text, spans):
+        self.cache[text] = spans
+        self.cache.move_to_end(text)
+        while len(self.cache) > self.cache_size:
+            self.cache.popitem(last=False)
+
+    def prefetch(self, texts):
+        self.prefetched = {}
+        self.fresh = set()
+        missing = []
+        for text in dict.fromkeys(t for t in texts if t):
+            if text in self.cache:
+                self.prefetched[text] = self.cache[text]
+                self.cache.move_to_end(text)
+            else:
+                missing.append(text)
+        if missing:
+            results = self._model().predict_batch(missing)
+            if len(results) != len(missing):
+                raise RuntimeError('NER batch output count mismatch')
+            for text, spans in zip(missing, results):
+                self.prefetched[text] = spans
+                self.fresh.add(text)
+                self._remember(text, spans)
+                self.cache_misses += 1
+
+    def predict(self, text):
+        if text in self.prefetched:
+            if text in self.fresh:
+                self.fresh.remove(text)
+            else:
+                self.cache_hits += 1
+            return self.prefetched[text]
+        if text in self.cache:
+            self.cache_hits += 1
+            self.cache.move_to_end(text)
+            return self.cache[text]
+        spans = self._model().predict(text)
+        self.cache_misses += 1
+        self._remember(text, spans)
+        return spans
+
+    def extract(self, job_id, texts):
+        selected = {}
+        for text in texts:
+            if not text:
                 continue
-            case = as_bool(row.get("case_sensitive"))
-            kind = row.get("match_type") or "token_boundary"
-            if kind not in {"token_boundary", "exact"}:
-                raise ValueError("match_type chưa hỗ trợ: " + kind)
-            key = (alias if case else alias.casefold(), case, kind)
-            if key in seen and seen[key] != sid:
-                raise ValueError("Alias mơ hồ: " + alias)
-            if key in seen: continue
-            seen[key] = sid
-            # Bao cả +/#/. ở ranh giới để 'C' không khớp C++, 'Java' không khớp JavaScript.
-            pattern = re.compile(r"(?<![\w+#.])" + re.escape(alias) + r"(?![\w+#]|\.[\w])",
-                                 0 if case else re.IGNORECASE)
-            words = re.findall(r'\w+', alias.casefold())
-            seed = words[0] if words else None
-            self.patterns.append((alias, sid, kind, pattern, seed))
-        self.patterns.sort(key=lambda item:(-len(item[0]), item[0], item[1]))
+            for span in self.predict(text):
+                name, issue = validate_skill_span(text, span, self.min_confidence)
+                if issue:
+                    self.rejected_skills.append(dict(job_id=job_id, reason=issue,
+                        span_repr=repr(span), source_text_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest()))
+                    continue
+                label = span['label']
+                normalized = unicodedata.normalize('NFC', name.casefold())
+                sid = canonical_hash(['ner-skill-v1', label, normalized])
+                self.skills[sid] = dict(skill_id=sid, skill_name=normalized, skill_type=label)
+                a, b = span['start'], span['end']
+                score = float(span['score'])
+                if not 0 <= score <= 1:
+                    raise RuntimeError('Invalid NER confidence')
+                row = dict(job_id=job_id, skill_id=sid,
+                           skill_name=normalized, skill_type=label,
+                           extracted_skill_name=name, similarity_score=1.0,
+                           raw_skill_text=text[max(0,a-100):min(len(text),b+100)],
+                           confidence_score=score)
+                if sid not in selected or score > selected[sid]['confidence_score']:
+                    selected[sid] = row
+        return [selected[sid] for sid in sorted(selected)]
 
-    def find(self, text):
-        if not text: return []
-        candidates = []
-        words = set(re.findall(r'\w+', text.casefold()))
-        for alias, sid, kind, pattern, seed in self.patterns:
-            if seed is not None and seed not in words: continue
-            for match in pattern.finditer(text):
-                if kind == "exact" and text.strip() != match[0]: continue
-                candidates.append(dict(skill_id=sid, alias=alias, matched_text=match[0],
-                                       start=match.start(), end=match.end()))
 
-        accepted = []
-        for item in sorted(candidates, key=lambda c:(-(c['end']-c['start']), c['start'], c['skill_id'])):
-            if not any(item['start'] < old['end'] and old['start'] < item['end'] for old in accepted):
-                accepted.append(item)
-        return sorted(accepted, key=lambda c:(c['start'], c['skill_id']))
+def normalize_skills_sbert(entries, extractor, previous_dir):
+    """Deterministic representative matching, restricted to the same NER type."""
+    import numpy as np
+    from sentence_transformers import SentenceTransformer
+    threshold = float(os.getenv('JOBS_SBERT_THRESHOLD', '0.85'))
+    if not 0 <= threshold <= 1:
+        raise ValueError('Invalid SBERT threshold')
+    frequencies = Counter((r['skill_type'], r['skill_name']) for entry in entries for r in entry[3])
+    candidates = set(frequencies)
+    if not candidates:
+        return entries
+    # Retain only prior representatives independently observed in this run.
+    # This prevents an obsolete malformed name from attracting fresh candidates.
+    prior = set()
+    if previous_dir is not None:
+        import pyarrow.parquet as pq
+        path = previous_dir / 'job_skills.parquet'
+        if path.exists() and {'skill_type', 'skill_name', 'similarity_score'}.issubset(pq.read_schema(path).names):
+            prior = {(r['skill_type'], r['skill_name']) for r in pq.read_table(path, columns=['skill_type','skill_name']).to_pylist()}
+    prior &= candidates
+    model = SentenceTransformer(os.getenv('JOBS_SBERT_MODEL', 'sentence-transformers/paraphrase-multilingual-mpnet-base-v2'), device='cpu')
+    keys = sorted(candidates | prior)
+    names = sorted({name for _, name in keys})
+    vectors = model.encode(names, batch_size=int(os.getenv('JOBS_SBERT_BATCH_SIZE','32')), normalize_embeddings=True, convert_to_numpy=True, show_progress_bar=True)
+    if not np.isfinite(vectors).all():
+        raise ValueError('Invalid SBERT embeddings')
+    index = {name:i for i,name in enumerate(names)}
+    mapping = {}
+    for label in ('HARD_SKILL','SOFT_SKILL'):
+        reps = sorted(name for typ,name in prior if typ == label)
+        rep_set = set(reps)
+        matrix = np.empty((len(keys), vectors.shape[1]), dtype=vectors.dtype)
+        for i,name in enumerate(reps): matrix[i] = vectors[index[name]]
+        for name in sorted((n for t,n in candidates if t == label),
+                           key=lambda n: (-frequencies[label,n], n)):
+            if name in rep_set:
+                mapping[label,name] = (name,1.0)
+                continue
+            score = -1.0
+            if reps:
+                scores = matrix[:len(reps)] @ vectors[index[name]]
+                best = int(np.argmax(scores))
+                score = float(np.clip(scores[best],-1,1))
+            if score >= threshold:
+                mapping[label,name] = (reps[best],score)
+            else:
+                matrix[len(reps)] = vectors[index[name]]
+                reps.append(name); rep_set.add(name)
+                mapping[label,name] = (name,1.0)
+    extractor.skills.clear()
+    result = []
+    for job, company, locs, rows, envelope in entries:
+        selected = {}
+        for row in rows:
+            label = row['skill_type']
+            name, score = mapping[label,row['skill_name']]
+            sid = canonical_hash(['ner-skill-v1',label,name])
+            r = dict(row,skill_id=sid,skill_name=name,similarity_score=score)
+            extractor.skills[sid] = dict(skill_id=sid,skill_name=name,skill_type=label)
+            if sid not in selected or (r['confidence_score'],r['similarity_score']) > (selected[sid]['confidence_score'],selected[sid]['similarity_score']):
+                selected[sid] = r
+        result.append((job,company,locs,[selected[k] for k in sorted(selected)],envelope))
+    return result
 
-    def normalize(self, raw_skill):
-        """Chỉ nhận toàn bộ alias khi chuẩn hóa một nhãn skill có cấu trúc."""
-        text = clean_text(raw_skill)
-        if not text: return None
-        matches = [m for m in self.find(text) if m['start'] == 0 and m['end'] == len(text)]
-        return matches[0]['skill_id'] if len(matches) == 1 else None
 
-def extract_job_info(job_id, payload, normalizer):
-    fields = []
-    raw_skills = payload.get("skills", payload.get("skills_raw"))
-    for text in clean_array(raw_skills) or []:
-        # Một số nguồn để tên nghề/tin trong skills; chỉ nhận exact alias.
-        sid = normalizer.normalize(text)
-        if sid:
-            fields.append(("skills_raw", text, "STRUCTURED", [dict(skill_id=sid, start=0, end=len(text), matched_text=text)]))
-    for field, source in [("requirements_raw", "requirements"), ("description_raw", "description")]:
-        text = clean_multiline(payload.get(source, payload.get(field)))
-        if text:
-            fields.append((field, text, "DICTIONARY", normalizer.find(text)))
-    selected = {}
-    for field, text, method, matches in fields:
-        for match in matches:
-            sid = match['skill_id']
-            if sid in selected: continue
-            start, end = match['start'], match['end']
-            # Lưu cửa sổ bằng chứng và span trên văn bản đã làm sạch của evidence_field.
-            evidence = text[max(0,start-100):min(len(text),end+100)]
-            selected[sid] = dict(job_id=job_id, skill_id=sid, raw_skill_text=evidence,
-                is_required=None, required_level=None,
-                years_required=None, confidence_score=None)
-    return [selected[sid] for sid in sorted(selected)]
+def job_skill_texts(payload):
+    # All candidates, including source-provided skill labels, must pass NER.
+    texts = [clean_multiline(payload.get(k, payload.get(k+'_raw')))
+             for k in ('requirements', 'description')]
+    texts.extend(clean_array(payload.get('skills', payload.get('skills_raw'))) or [])
+    return texts
+
+
+def extract_job_info(job_id, payload, extractor):
+    return extractor.extract(job_id, job_skill_texts(payload))
 
 class LocationNormalizer:
     def __init__(self, dictionary, aliases, policy="strict"):
@@ -500,11 +633,13 @@ COMMON = {
         'source_requirement_items':'array', 'raw_id':'string!', 'ingestion_batch_id':'string!', 'source_file':'string!',
         'source_record_index':'int!', 'ingested_at':'timestamp', 'data_quality_flags':'array!',
         'unresolved_location_labels':'array!', 'business_hash':'string!',
+        'gold_process':'boolean!', 'gold_content_hash':'string!', 'gold_processed_at':'timestamp',
     },
     'companies': {'company_id':'string!', 'company_name':'string!', 'normalized_name':'string!', 'source_name':'string!', 'identity_status':'string!'},
     'job_locations': {'job_id':'string!', 'location_id':'string!', 'location_name':'string!'},
-    'job_skills': {'job_id':'string!', 'skill_id':'string!', 'raw_skill_text':'string!',
-                   'is_required':'boolean', 'required_level':'string', 'years_required':'decimal(5,2)', 'confidence_score':'double'},
+    'job_skills': {'job_id':'string!', 'skill_id':'string!', 'skill_name':'string!',
+                   'skill_type':'string!', 'extracted_skill_name':'string!', 'raw_skill_text':'string!',
+                   'confidence_score':'double!', 'similarity_score':'double!'},
 }
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.table_catalog import table_spec
@@ -557,6 +692,10 @@ def validate_tables(tables, skill_ids, location_ids):
         if r['primary_location_id'] and (r['job_id'], r['primary_location_id']) not in locations: raise ValueError('Primary location absent')
     for r in tables['job_skills']:
         if r['job_id'] not in jobs or r['skill_id'] not in skill_ids: raise ValueError('Skill FK failed')
+        if not valid_skill_name(r['skill_name']) or not valid_skill_name(r['extracted_skill_name']): raise ValueError('Invalid skill name')
+        if r['skill_type'] not in {'HARD_SKILL', 'SOFT_SKILL'}: raise ValueError('Invalid skill type')
+        if r['skill_id'] != canonical_hash(['ner-skill-v1', r['skill_type'], r['skill_name']]): raise ValueError('Skill identity mismatch')
+        if not -1 <= r['similarity_score'] <= 1: raise ValueError('Invalid similarity')
         if r['confidence_score'] is not None and not 0 <= r['confidence_score'] <= 1: raise ValueError('Invalid confidence')
 
 def write_parquet(path, rows, columns):
@@ -671,7 +810,8 @@ def download_bronze(uri,destination):
     client = minio_client()
     found = False
     for obj in client.list_objects(url.netloc,prefix=prefix,recursive=True):
-        if not obj.object_name.endswith('/manifest.json'): continue
+        if obj.object_name != f"{prefix}manifest.json": 
+            continue
         relative = obj.object_name[len(prefix):]
         manifest_path = safe_child(destination,relative)
         manifest_path.parent.mkdir(parents=True,exist_ok=True)
@@ -688,7 +828,7 @@ def download_bronze(uri,destination):
         found = True
     if not found: raise ValueError('Không có Bronze completed trong '+uri)
 
-def upload_snapshot(snapshot, bucket, prefix, pointer, create_bucket=False):
+def _upload_legacy_snapshot(snapshot, bucket, prefix, pointer, create_bucket=False):
     """Lưu snapshot và cập nhật các đường dẫn ổn định dưới current/."""
     snapshot = Path(snapshot)
     prefix = prefix.strip('/')
@@ -828,25 +968,293 @@ def transform_job(envelope, processed_at, skill_normalizer, location_normalizer)
     row['record_status'] = ('EXPIRED' if expiration < day else 'WITHIN_DEADLINE') if expiration and day else 'UNKNOWN'
     row['data_quality_flags'] = sorted(set(flags))
     excluded = {'processed_at','crawled_at','record_status','raw_id','ingestion_batch_id','source_file',
-                'source_record_index','ingested_at','business_hash'}
+                'source_record_index','ingested_at','business_hash','gold_process','gold_content_hash','gold_processed_at'}
     row['business_hash'] = canonical_hash({k:v for k,v in row.items() if k not in excluded})
     return row,company,location_rows,skills
+
+# Business-level deduplication after normalization. No employer-specific rule.
+_RECRUITMENT_CODE = r"[A-Z0-9]+(?:[-_/][A-Z0-9]+)*"
+
+
+def recruitment_code(payload, title):
+    """Accept explicit codes or high-confidence codes in titles, not bare numbers."""
+    def valid(value):
+        value = value.strip().upper()
+        return (5 <= len(value) <= 40 and re.fullmatch(_RECRUITMENT_CODE, value)
+                and re.search(r"[A-Z]", value) and len(re.findall(r"[0-9]", value)) >= 3)
+    explicit = set()
+    for field in ('recruitment_code', 'requisition_id', 'requisition_code', 'vacancy_code', 'job_code'):
+        value = payload.get(field)
+        if isinstance(value, str) and valid(value): explicit.add(value.strip().upper())
+    text = title.upper()
+    for value in re.findall(r"(?:MÃ\s+(?:TUYỂN\s+DỤNG|VỊ\s+TRÍ|CÔNG\s+VIỆC)|JOB\s+CODE|REQUISITION\s+(?:ID|CODE))\s*[:#-]?\s*(" + _RECRUITMENT_CODE + r")", text):
+        if valid(value): explicit.add(value)
+    for value in re.findall(r"\b[0-9]{4}TD[0-9]{3,}\b", text): explicit.add(value)
+    # Other parenthesized codes require a letter prefix and at least five digits
+    # (or a separated code); avoid interpreting names, years or salary as codes.
+    for value in re.findall(r"\((" + _RECRUITMENT_CODE + r")\)", text):
+        if valid(value) and (re.fullmatch(r"[A-Z]{2,}[0-9]{5,}", value) or re.fullmatch(r"[A-Z]{2,}-[0-9]{3,}", value)):
+            explicit.add(value)
+    return next(iter(explicit)) if len(explicit) == 1 else None
+
+
+def _dedup_text(value):
+    return re.sub(r"\s+", " ", value or "").strip().casefold()
+
+
+def _business_location(job, locs, payload):
+    # Keep the entire location set, including unresolved labels. Never group
+    # unknown locations merely because their IDs are NULL.
+    ids = sorted({r['location_id'] for r in locs})
+    unresolved = sorted({_dedup_text(v) for v in job['unresolved_location_labels'] if v})
+    if ids or unresolved:
+        return [ids, unresolved, job['primary_location_id']]
+    return None
+
+
+def deduplicate_business_jobs(entries):
+    """Return canonical entries and audit rows; keep source identities in state.
+
+    Explicit code: same source/company/location. No date in the key.
+    No code: exact normalized title + description + requirements + job attributes,
+    with overlapping publication windows (or dates at most 7 days apart).
+    Cross-source company identity is provisional, so never merge across sources.
+    """
+    buckets, singles, audit = {}, [], []
+    for entry in entries:
+        job, company, locs, skills, envelope = entry
+        payload = envelope['raw_payload']
+        code = recruitment_code(payload, job['job_title'])
+        loc = _business_location(job, locs, payload)
+        if not company or loc is None:
+            singles.append(entry)
+            continue
+        base = [job['source_name'], job['company_id'], loc]
+        if code:
+            kind, key = 'recruitment_code', canonical_hash(['recruitment', *base, code])
+        else:
+            description = _dedup_text(job['job_description'])
+            requirements = _dedup_text(job['job_requirements'])
+            if not job['posted_date'] or len(description) < 80 or len(requirements) < 40:
+                singles.append(entry)
+                continue
+            attrs = [job[k] for k in ('salary_type','salary_min_vnd','salary_max_vnd','salary_currency',
+                     'experience_type','experience_min_years','experience_max_years','education_level',
+                     'job_level','employment_type','working_model')]
+            kind, key = 'exact_content', canonical_hash(['content', *base, _dedup_text(job['job_title']), description, requirements, attrs])
+        buckets.setdefault((kind,key), []).append((entry,code))
+
+    def rank(item):
+        job, _, _, _, envelope = item[0]
+        return (job['posted_date'] or '', version_rank(envelope), job['job_id'])
+
+    def emit(items, kind, key):
+        winner, code = max(items, key=rank)
+        if len(items) == 1 and kind != 'recruitment_code':
+            singles.append(winner)
+            return
+        job, company, locs, skills, envelope = winner
+        job = dict(job)
+        old_id = job['job_id']
+        dates = [item[0][0]['posted_date'] for item in items if item[0][0]['posted_date']]
+        first = min(dates) if dates else None
+        latest = job['posted_date']
+        # Code-based ID remains stable when a new source posting is discovered.
+        # Content-based groups use a date anchor to distinguish separate campaigns.
+        job['job_id'] = key if kind == 'recruitment_code' else canonical_hash(['content_episode', key, first])
+        if first: job['posted_date'] = first
+        if len(items) > 1:
+            job['data_quality_flags'] = sorted(set(job['data_quality_flags']) | {'BUSINESS_DUPLICATE_MERGED'})
+        excluded = {'processed_at','crawled_at','record_status','raw_id','ingestion_batch_id','source_file',
+                    'source_record_index','ingested_at','business_hash','gold_process','gold_content_hash','gold_processed_at'}
+        job['business_hash'] = canonical_hash({k:v for k,v in job.items() if k not in excluded})
+        # Latest version only: avoid attributing obsolete skills/locations to it.
+        locs = [dict(r, job_id=job['job_id']) for r in locs]
+        skills = [dict(r, job_id=job['job_id']) for r in skills]
+        singles.append((job, company, locs, skills, envelope))
+        for item, _ in items:
+            original = item[0]
+            audit.append(dict(canonical_job_id=job['job_id'], original_job_id=original['job_id'],
+                source_job_id=original['source_job_id'], source_name=original['source_name'],
+                source_url=original['source_url'], recruitment_code=code, match_rule=kind,
+                first_posted_date=first, latest_posted_date=latest, posted_date=original['posted_date'],
+                expiration_date=original['expiration_date'], selected=original['job_id']==old_id,
+                original_record_count=len(items), raw_id=original['raw_id']))
+
+    for (kind,key), items in sorted(buckets.items()):
+        if kind == 'recruitment_code':
+            emit(items,kind,key)
+            continue
+        # Compare to the first publication of an episode, not a moving chain.
+        episode = []
+        for item in sorted(items,key=rank):
+            if episode:
+                anchor = episode[0][0][0]
+                current = item[0][0]
+                distance = (datetime.fromisoformat(current['posted_date']) - datetime.fromisoformat(anchor['posted_date'])).days
+                overlap = anchor['expiration_date'] and current['posted_date'] <= anchor['expiration_date']
+                if not overlap and distance > 7:
+                    emit(episode,kind,key)
+                    episode = []
+            episode.append(item)
+        if episode: emit(episode,kind,key)
+    return sorted(singles,key=lambda item:item[0]['job_id']), audit
+
 
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger('silver.jobs')
 
+# Checkpoint da danh gia o vong 500; duong dan tuong doi voi thu muc project,
+# khong phu thuoc vao thu muc lam viec hay duong dan tuyet doi cua Windows.
+DEFAULT_NER_CHECKPOINT = ROOT / 'data' / 'nlp' / 'models_ai_trial' / 'round_000500' / 'model'
+
+
+def resolve_ner_checkpoint():
+    """Use the trained local checkpoint by default; allow an explicit override."""
+    override = os.getenv('JOBS_NER_MODEL', '').strip()
+    checkpoint = Path(override).expanduser() if override else DEFAULT_NER_CHECKPOINT
+    if not checkpoint.is_absolute():
+        checkpoint = ROOT / checkpoint
+    checkpoint = checkpoint.resolve()
+    # Fail closed: do not publish Silver with the dictionary fallback by accident.
+    if not checkpoint.is_dir() or not (checkpoint / 'config.json').is_file():
+        raise FileNotFoundError(
+            f'Khong tim thay checkpoint NER hop le: {checkpoint}. '
+            'Kiem tra thu muc model va config.json; neu chay Docker, '
+            'mount thu muc model vao container. '
+            'Co the doi checkpoint bang JOBS_NER_MODEL.'
+        )
+    return str(checkpoint)
+
+
+def configure_skill_extractor():
+    checkpoint = resolve_ner_checkpoint()
+    sys.path.insert(0, str(ROOT))
+    LOG.info('NER + dynamic SBERT skill extraction: checkpoint=%s', checkpoint)
+    cache_path = os.getenv('JOBS_NER_CACHE_FILE')
+    if cache_path:
+        import sqlite3
+        class CachedNER:
+            def __init__(self):
+                self.db = sqlite3.connect(Path(cache_path).resolve().as_uri() + '?mode=ro', uri=True)
+                meta = json.loads(self.db.execute('SELECT value FROM metadata').fetchone()[0])
+                expected = {'ner_sha256':file_hash(ROOT/'jobs/nlp/ner.py'), 'normalization_sha256':file_hash(ROOT/'jobs/common/normalization.py'), 'model_sha256':file_hash(Path(checkpoint)/'model.safetensors'), 'confidence':float(os.getenv('JOBS_NER_MIN_CONFIDENCE','0.75')), 'aggregation':os.getenv('JOBS_NER_AGGREGATION','first')}
+                if any(meta.get(k)!=v for k,v in expected.items()): raise ValueError('Kaggle cache configuration mismatch')
+            def predict(self,text):
+                row=self.db.execute('SELECT spans FROM predictions WHERE text=?',(text,)).fetchone()
+                if row is None: raise ValueError('Missing Kaggle prediction; refusing CPU fallback')
+                return json.loads(row[0])
+            def predict_batch(self,texts): return [self.predict(t) for t in texts]
+        extractor = NLPSkillExtractor(checkpoint)
+        extractor.ner = CachedNER()
+        return extractor
+    return NLPSkillExtractor(checkpoint)
+
+def spark_session():
+    """Local Spark; Delta and Hadoop AWS jars must be supplied by the image."""
+    from pyspark.sql import SparkSession
+    endpoint = os.environ['MINIO_ENDPOINT']
+    if '://' not in endpoint:
+        endpoint = ('https://' if os.getenv('MINIO_SECURE', 'true').lower() in ('true','1') else 'http://') + endpoint
+    builder = (SparkSession.builder.appName('SilverJobsLocal')
+        .master('local[4]')
+        .config('spark.driver.memory', os.getenv('JOBS_SPARK_MEMORY', '2g'))
+        .config('spark.sql.shuffle.partitions', '8')
+        .config('spark.sql.session.timeZone', 'UTC')
+        .config('spark.sql.extensions', 'io.delta.sql.DeltaSparkSessionExtension')
+        .config('spark.sql.catalog.spark_catalog', 'org.apache.spark.sql.delta.catalog.DeltaCatalog')
+        .config('spark.hadoop.fs.s3a.endpoint', endpoint)
+        .config('spark.hadoop.fs.s3a.path.style.access', 'true')
+        .config('spark.hadoop.fs.s3a.connection.ssl.enabled', str(endpoint.startswith('https://')).lower())
+        .config('spark.hadoop.fs.s3a.impl', 'org.apache.hadoop.fs.s3a.S3AFileSystem')
+        .config('spark.hadoop.fs.s3a.access.key', os.getenv('MINIO_ACCESS_KEY') or os.environ['MINIO_ROOT_USER'])
+        .config('spark.hadoop.fs.s3a.secret.key', os.getenv('MINIO_SECRET_KEY') or os.environ['MINIO_ROOT_PASSWORD']))
+    packages = os.getenv('JOBS_SPARK_PACKAGES')
+    if packages:
+        builder = builder.config('spark.jars.packages', packages)
+    return builder.getOrCreate()
+
+
+class _NoNER:
+    def extract(self, job_id, texts):
+        return []
+
+
+def spark_normalize(spark, items, now, locations):
+    """Run existing deterministic normalization rules in local Spark tasks."""
+    def transform(item):
+        _, envelope = item
+        try:
+            job, company, locs, _ = transform_job(envelope, now, _NoNER(), locations)
+            if job['posted_date'] and job['expiration_date'] and job['expiration_date'] < job['posted_date']:
+                return False, dict(reason='EXPIRATION_BEFORE_POSTED', posted_date=job['posted_date'],
+                    expiration_date=job['expiration_date'], bronze_record=envelope, silver_record=job)
+            return True, (job, company, locs, [], envelope)
+        except (ValueError, TypeError, KeyError) as exc:
+            return False, dict(reason=str(exc), bronze_record=envelope)
+    return spark.sparkContext.parallelize(items, 8).map(transform).collect()
+
+
+def upload_snapshot(snapshot, bucket, prefix, pointer, create_bucket=False):
+    """Publish Delta versions first, then the legacy Gold-compatible pointer.
+
+    Single writer required. Readers must pin versions from latest.json.
+    Full authoritative source permits deletion of obsolete relationships.
+    """
+    from delta.tables import DeltaTable
+    from pyspark.sql import functions as F
+    client = minio_client()
+    if not client.bucket_exists(bucket):
+        if not create_bucket:
+            raise ValueError('Silver bucket does not exist')
+        client.make_bucket(bucket)
+    spark = spark_session()
+    versions = {}
+    try:
+        for name in COMMON:
+            path = f's3a://{bucket}/{prefix.strip("/")}/{name}'
+            df = spark.read.parquet(str(Path(snapshot) / (name + '.parquet')))
+            keys = PRIMARY_KEYS[name]
+            if df.groupBy(*keys).count().filter(F.col('count') > 1).limit(1).count():
+                raise ValueError('Duplicate Delta source key: ' + name)
+            if DeltaTable.isDeltaTable(spark, path):
+                target = DeltaTable.forPath(spark, path)
+                if name == 'job_skills' and set(target.toDF().columns) != set(df.columns):
+                    # Full authoritative snapshot: replace schema and data atomically for this table.
+                    df.write.format('delta').mode('overwrite').option('overwriteSchema', 'true').save(path)
+                    target = DeltaTable.forPath(spark, path)
+                    versions[name] = dict(path=path, version=int(target.history(1).select('version').first()[0]))
+                    continue
+                condition = ' AND '.join(f't.`{k}` = s.`{k}`' for k in keys)
+                changed = ' OR '.join(f'NOT (t.`{c}` <=> s.`{c}`)' for c in df.columns if c not in keys)
+                merge = target.alias('t').merge(df.alias('s'), condition)
+                if changed:
+                    merge = merge.whenMatchedUpdateAll(condition=changed)
+                merge.whenNotMatchedInsertAll().whenNotMatchedBySourceDelete().execute()
+            else:
+                df.write.format('delta').mode('errorifexists').save(path)
+            target = DeltaTable.forPath(spark, path)
+            versions[name] = dict(path=path, version=int(target.history(1).select('version').first()[0]))
+        pointer['delta_tables'] = versions
+        pointer['storage_format'] = 'delta'
+        # Compatibility snapshot is retained until Gold is migrated.
+        return _upload_legacy_snapshot(snapshot, bucket, prefix, pointer, create_bucket)
+    finally:
+        spark.stop()
+
+
 def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'data/silver/jobs',
                  mapping_dir=ROOT/'configs/mappings', location_policy='strict', output_format='jsonl',
-                 upload=False, bucket='silver', prefix='jobs', create_bucket=False):
+                 upload=False, bucket='silver', prefix='jobs', create_bucket=False, incoming_batch=None):
     output_dir, mapping_dir = Path(output_dir).resolve(),Path(mapping_dir).resolve()
     effective_format = 'parquet' if upload else output_format
     if effective_format not in {'jsonl','parquet','both'}: raise ValueError('Unsupported output format')
     if effective_format != 'jsonl':
         try: import pyarrow  # noqa: F401
         except ImportError as exc: raise RuntimeError('Cài pyarrow trong requirements-silver.txt trước khi xuất Parquet') from exc
-    skills = SkillNormalizer(mapping_dir/'skill_dictionary.csv',mapping_dir/'skill_aliases.csv')
+    skills = configure_skill_extractor()
     locations = LocationNormalizer(mapping_dir/'location_dictionary.csv',mapping_dir/'location_aliases.csv',location_policy)
-    incoming,inputs = read_bronze(bronze_dir)
+    incoming,inputs = read_bronze(bronze_dir) if incoming_batch is None else incoming_batch
     output_dir.mkdir(parents=True,exist_ok=True)
     lock = output_dir/'.writer.lock'
     try: lock.mkdir()
@@ -854,6 +1262,7 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
     stage = None
     try:
         previous = []
+        previous_dir = None
         latest = output_dir/'latest.json'
         if latest.exists():
             pointer = json.loads(latest.read_text())
@@ -864,9 +1273,15 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
             if file_hash(state_path) != previous_manifest['files']['state/winners.jsonl']['sha256']:
                 raise ValueError('Previous Silver state checksum mismatch')
             previous = list(read_jsonl(state_path))
-        # Bỏ envelope giống hệt do đọc lại batch cũ; business duplicate vẫn được báo.
+        previous_status = prior_status(previous_dir)
         unique = {canonical_hash(row):row for row in previous+incoming}
         winners,duplicates,quarantine = deduplicate_jobs(unique.values())
+        LOG.info(
+            'Silver Jobs: incoming=%d, previous=%d, winners=%d',
+            len(incoming),
+            len(previous),
+            len(winners)
+        )
         now = datetime.now(timezone.utc).isoformat(timespec='microseconds').replace('+00:00','Z')
         snapshot_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')+'_'+uuid4().hex[:12]
         snapshots = output_dir/'snapshots'
@@ -875,37 +1290,51 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         tables = {name:[] for name in COMMON}
         company_versions,successful = {},[]
 
-        for job_id,envelope in sorted(winners.items()):
-            try:
-                job,company,locs,job_skills = transform_job(
-                    envelope,now,skills,locations
-                )
-            except (ValueError,TypeError,KeyError) as exc:
-                quarantine.append(dict(
-                    reason=str(exc),
-                    bronze_record=envelope
-                ))
-                continue
+        LOG.info('Bắt đầu làm sạch và trích xuất kỹ năng bằng NLP')
 
-            # Quarantine tin có ngày hết hạn trước ngày đăng.
-            posted_date = job.get('posted_date')
-            expiration_date = job.get('expiration_date')
+        group_size = int(os.getenv('JOBS_NER_JOB_GROUP_SIZE', '32'))
+        if group_size < 1:
+            raise ValueError('JOBS_NER_JOB_GROUP_SIZE must be positive')
+        items = sorted(winners.items())
+        spark = spark_session()
+        try:
+            normalized = spark_normalize(spark, items, now, locations)
+        finally:
+            spark.stop()
+        valid = []
+        for ok, value in normalized:
+            if ok:
+                valid.append(value)
+            else:
+                quarantine.append(value)
+        with tqdm(total=len(valid), desc="Silver Jobs - NLP", unit="job",
+                  dynamic_ncols=True, mininterval=1.0, smoothing=0.1) as progress:
+            for start in range(0, len(valid), group_size):
+                group = valid[start:start + group_size]
+                texts = [t for entry in group for t in job_skill_texts(entry[4]['raw_payload'])]
+                skills.prefetch(texts)
+                for job, company, locs, _, envelope in group:
+                    job_skills = extract_job_info(job['job_id'], envelope['raw_payload'], skills)
+                    successful.append((job, company, locs, job_skills, envelope))
+                    progress.set_postfix(valid=len(successful), quarantine=len(quarantine),
+                                         model_texts=skills.cache_misses, refresh=False)
+                    progress.update(1)
+                skills.prefetched.clear()
 
-            if posted_date and expiration_date and expiration_date < posted_date:
-                quarantine.append(dict(
-                    reason='EXPIRATION_BEFORE_POSTED',
-                    posted_date=posted_date,
-                    expiration_date=expiration_date,
-                    bronze_record=envelope,
-                    silver_record=job
-                ))
-                continue
+        LOG.info(
+            'NLP hoàn tất: valid=%d, quarantine=%d',
+            len(successful),
+            len(quarantine)
+        )
 
+        canonical, business_audit = deduplicate_business_jobs(successful)
+        canonical = normalize_skills_sbert(canonical, skills, previous_dir)
+        for job,company,locs,job_skills,envelope in canonical:
+            job_id = job['job_id']
+            apply_status(job, company, locs, job_skills, previous_status, canonical_hash)
             tables['job_postings'].append(job)
             tables['job_locations'].extend(locs)
             tables['job_skills'].extend(job_skills)
-            successful.append(envelope)
-
             if company:
                 cid,rank = company['company_id'],(version_rank(envelope),job_id)
                 if cid not in company_versions or rank > company_versions[cid][0]:
@@ -922,24 +1351,38 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         write_jsonl(stage/'state/winners.jsonl',[winners[k] for k in sorted(winners)])
         write_jsonl(stage/'quarantine.jsonl',quarantine)
         write_jsonl(stage/'duplicates.jsonl',duplicates)
-        write_json(stage/'schema.json',dict(version='silver-jobs-v1',tables=COMMON,primary_keys=PRIMARY_KEYS))
+        write_jsonl(stage/'business_deduplication.jsonl',business_audit)
+        write_json(stage/'schema.json',dict(version='silver-jobs-v2',tables=COMMON,primary_keys=PRIMARY_KEYS))
         # Đóng băng danh mục/cấu hình dùng trong snapshot để tái lập kết quả.
         (stage/'references').mkdir()
-        for name in ['skill_dictionary.csv','skill_aliases.csv','location_dictionary.csv','location_aliases.csv']:
+        for name in ['location_dictionary.csv','location_aliases.csv']:
             shutil.copy2(mapping_dir/name,stage/'references'/name)
+        used_skill_ids = sorted({r['skill_id'] for r in tables['job_skills']})
+        write_jsonl(stage/'references'/'ner_skills.jsonl', [skills.skills[sid] for sid in used_skill_ids])
         flags = Counter(f for r in tables['job_postings'] for f in r['data_quality_flags'])
         metrics = dict(input_records=len(incoming),previous_state_records=len(previous),
             unique_observations=len(unique),duplicate_observations=len(duplicates),
+            business_duplicate_records=len(successful)-len(canonical),
+            business_dedup_audit_rows=len(business_audit),
             quarantined_records=len(quarantine),table_counts={k:len(v) for k,v in tables.items()},
             source_counts=dict(Counter(r['source_name'] for r in tables['job_postings'])),
             quality_flags=dict(flags),salary_types=dict(Counter(r['salary_type'] for r in tables['job_postings'])),
             jobs_with_skill_candidates=len({r['job_id'] for r in tables['job_skills']}),
-            skipped_context_skill_aliases=skills.skipped_context_aliases)
+            unique_ner_skills=len(used_skill_ids),
+            ner_cache_hits=skills.cache_hits,
+            ner_cache_misses=skills.cache_misses)
+        write_jsonl(stage/'skill_validation_rejected.jsonl', skills.rejected_skills)
+        metrics['skill_validation_rejected_spans'] = len(skills.rejected_skills)
+        metrics['skill_validation_reasons'] = dict(Counter(r['reason'] for r in skills.rejected_skills))
         write_json(stage/'metrics.json',metrics)
         files = {p.relative_to(stage).as_posix():dict(sha256=file_hash(p),bytes=p.stat().st_size)
                  for p in sorted(stage.rglob('*')) if p.is_file()}
         manifest = dict(dataset='silver.jobs',status='completed',snapshot_id=snapshot_id,
             processed_at=now,format=effective_format,location_policy=location_policy,
+            skill_extraction='ner-sbert-dynamic-v3',skill_validation='structural-span-v1',ner_checkpoint=skills.checkpoint,
+            ner_aggregation=os.getenv('JOBS_NER_AGGREGATION','first'),
+            ner_min_confidence=float(os.getenv('JOBS_NER_MIN_CONFIDENCE','0.75')),
+            sbert_threshold=float(os.getenv('JOBS_SBERT_THRESHOLD','0.85')),
             input_manifests=inputs,code_sha256=file_hash(Path(__file__)),
             table_counts=metrics['table_counts'],checks=dict(primary_keys=True,foreign_keys=True,ranges=True),files=files)
         write_json(stage/'manifest.json',manifest)
@@ -969,6 +1412,8 @@ def main(argv=None):
     parser.add_argument('--location-policy',choices=['strict','reference'],default='strict')
     parser.add_argument('--format',choices=['jsonl','parquet','both'],default='jsonl')
     parser.add_argument('--bronze-uri',help='Đọc từ s3://bronze/job_posting; thay cho --input-dir')
+    parser.add_argument('--reprocess',action='store_true',help='Rebuild from retained state for new NLP model/schema')
+    parser.add_argument('--legacy-bronze',action='store_true',help='Read historical JSONL Bronze manifests instead of new Parquet')
     parser.add_argument('--minio',action='store_true',help='Upload snapshot và cập nhật current/ trên MinIO')
     parser.add_argument('--bucket',default='silver')
     parser.add_argument('--prefix',default='jobs')
@@ -979,7 +1424,10 @@ def main(argv=None):
         options = dict(output_dir=args.output_dir,mapping_dir=args.mapping_dir,
             location_policy=args.location_policy,output_format=args.format,upload=args.minio,
             bucket=args.bucket,prefix=args.prefix,create_bucket=args.create_bucket)
-        if args.bronze_uri:
+        if args.bronze_uri and not args.legacy_bronze:
+            from silver import incremental_jobs
+            final = incremental_jobs.run(sys.modules[__name__], args.bronze_uri, options, args.reprocess)
+        elif args.bronze_uri:
             with tempfile.TemporaryDirectory(prefix='bronze_jobs_') as tmp:
                 download_bronze(args.bronze_uri,Path(tmp))
                 final,_ = run_pipeline(Path(tmp),**options)

@@ -1,0 +1,89 @@
+{
+  "version": "silver-jobs-v2",
+  "tables": {
+    "job_postings": {
+      "job_id": "string!",
+      "source_name": "string!",
+      "source_job_id": "string",
+      "job_title": "string!",
+      "occupation_id": "string",
+      "company_id": "string",
+      "primary_location_id": "string",
+      "salary_min_vnd": "decimal(18,2)",
+      "salary_max_vnd": "decimal(18,2)",
+      "salary_midpoint_vnd": "decimal(18,2)",
+      "salary_type": "string!",
+      "salary_currency": "string",
+      "experience_min_years": "decimal(5,2)",
+      "experience_max_years": "decimal(5,2)",
+      "experience_type": "string!",
+      "education_level": "string",
+      "job_level": "string",
+      "employment_type": "string",
+      "working_model": "string",
+      "working_time": "string",
+      "job_description": "string",
+      "job_requirements": "string",
+      "posted_date": "date",
+      "expiration_date": "date",
+      "source_updated_date": "date",
+      "source_url": "string",
+      "record_status": "string!",
+      "crawled_at": "timestamp",
+      "processed_at": "timestamp!",
+      "category_name": "string",
+      "source_industry_labels": "array",
+      "source_field_labels": "array",
+      "source_requirement_items": "array",
+      "raw_id": "string!",
+      "ingestion_batch_id": "string!",
+      "source_file": "string!",
+      "source_record_index": "int!",
+      "ingested_at": "timestamp",
+      "data_quality_flags": "array!",
+      "unresolved_location_labels": "array!",
+      "business_hash": "string!",
+      "gold_process": "boolean!",
+      "gold_content_hash": "string!",
+      "gold_processed_at": "timestamp"
+    },
+    "companies": {
+      "company_id": "string!",
+      "company_name": "string!",
+      "normalized_name": "string!",
+      "source_name": "string!",
+      "identity_status": "string!"
+    },
+    "job_locations": {
+      "job_id": "string!",
+      "location_id": "string!",
+      "location_name": "string!"
+    },
+    "job_skills": {
+      "job_id": "string!",
+      "skill_id": "string!",
+      "skill_name": "string!",
+      "skill_type": "string!",
+      "extracted_skill_name": "string!",
+      "raw_skill_text": "string!",
+      "confidence_score": "double!",
+      "similarity_score": "double!"
+    }
+  },
+  "primary_keys": {
+    "job_postings": [
+      "job_id"
+    ],
+    "companies": [
+      "company_id"
+    ],
+    "job_locations": [
+      "job_id",
+      "location_id"
+    ],
+    "job_skills": [
+      "job_id",
+      "skill_id"
+    ]
+  }
+}
