@@ -27,24 +27,30 @@ def view_sql(table, model):
                  "ELSE 'Kh\u00f4ng x\u00e1c \u0111\u1ecbnh' END AS potential_group_vi")
     return f"""CREATE OR REPLACE VIEW delta.ml.vw_latest_{table} AS
 WITH latest AS (
-    SELECT run_id
+    SELECT run_id, status
     FROM delta.ml.ml_runs
-    WHERE status = 'completed'
-      AND model_selection IN ('{model}', 'all')
+    WHERE model_selection IN ('{model}', 'all')
     ORDER BY TRY(from_iso8601_timestamp(CAST(created_at AS VARCHAR))) DESC NULLS LAST, run_id DESC
     LIMIT 1
 )
 SELECT t.*{extra}
 FROM delta.ml.{table} t
-JOIN latest r ON t.run_id = r.run_id"""
+JOIN latest r ON t.run_id = r.run_id AND r.status = 'completed'"""
 
 
 def create_views():
     conn = connect()
     try:
+        available=set(query(conn,'SHOW TABLES FROM delta.ml').iloc[:,0].astype(str))
+        missing=[]
         for table, model in TABLES.items():
+            if table not in available:
+                missing.append(table)
+                print(f'WARNING: {table} does not exist yet; model may have insufficient data', flush=True)
+                continue
             query(conn, view_sql(table, model))
             print(f'View ready: delta.ml.vw_latest_{table}', flush=True)
+        return missing
     finally:
         conn.close()
 
@@ -86,10 +92,13 @@ def main():
     parser.add_argument('--views-only', action='store_true')
     parser.add_argument('--bundle', default='configs/superset/dashboard_ml.zip')
     args = parser.parse_args()
-    create_views()
-    if not args.views_only:
+    missing=create_views()
+    if not args.views_only and missing:
+        print('Dashboard import deferred until all datasets exist; successful model views were refreshed.', flush=True)
+    elif not args.views_only:
         import_dashboard(args.bundle)
 
 
 if __name__ == '__main__':
     main()
+

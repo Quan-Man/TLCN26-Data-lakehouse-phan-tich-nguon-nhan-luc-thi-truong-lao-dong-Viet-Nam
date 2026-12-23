@@ -5,6 +5,10 @@ from __future__ import annotations
 import hashlib
 import unicodedata
 from collections import OrderedDict
+<<<<<<< Updated upstream
+=======
+from functools import lru_cache
+>>>>>>> Stashed changes
 import html
 import io
 import json
@@ -298,6 +302,52 @@ def as_bool(value, default=False):
     if str(value).strip().casefold() in {"0", "false", "no"}: return False
     raise ValueError("Giá trị boolean CSV không hợp lệ: " + str(value))
 
+<<<<<<< Updated upstream
+=======
+def skill_key(value):
+    """Stable key for SBERT, IDs and comparison across Silver snapshots."""
+    return unicodedata.normalize('NFC', value.casefold())
+
+
+def skill_identity(label, value):
+    return canonical_hash(['ner-skill-v1', label, skill_key(value)])
+
+
+# Orthography only. These terms never generate NER detections or merge skills.
+_SKILL_SPELLINGS = {
+    term.casefold(): term for term in (
+        'SQL MySQL PostgreSQL NoSQL SQLite T-SQL PL/SQL MSSQL SQLAlchemy '
+        'MongoDB Redis HTML HTML5 CSS CSS3 JavaScript TypeScript PHP Python Java '
+        'C# C++ .NET ASP.NET Node.js ReactJS Vue.js GitHub GitLab VSCode '
+        'AI BI ML NLP NER LLM API REST RESTful JSON XML ETL ELT ERP CRM '
+        'HRM HRIS HRMS WMS MES DMS SAP MISA KPIs KPI OKR B2B B2C SEO SEM PPC '
+        'AWS GCP Azure DevOps CI/CD Docker Kubernetes PySpark PyTorch TensorFlow '
+        'PowerPoint Excel Word Microsoft MS VBA PowerBI VLOOKUP XLOOKUP '
+        'AutoCAD CAD CAM CNC BIM Revit SolidWorks SketchUp Photoshop '
+        'Illustrator InDesign Canva CapCut TikTok LinkedIn YouTube ChatGPT '
+        'PLC HMI SCADA MEP HVAC PCCC QA QC ISO GMP HACCP 5S '
+        'UI UX UML BPMN UAT BRD SRS Figma Jira IoT PDF'
+    ).split()
+}
+_SKILL_TERM = re.compile(
+    r'(?<!\w)(?:' + '|'.join(map(re.escape, sorted(_SKILL_SPELLINGS, key=len, reverse=True))) + r')(?!\w)'
+)
+
+
+@lru_cache(maxsize=16384)
+def display_skill_name(value):
+    """Sentence case without changing the case-insensitive skill identity."""
+    key = skill_key(value)
+    name = _SKILL_TERM.sub(lambda m: _SKILL_SPELLINGS[m.group()], key)
+    for index, char in enumerate(name):
+        if char.isalpha():
+            capitalized = name[:index] + char.upper() + name[index+1:]
+            # Some Unicode uppercase mappings change the original casefold.
+            return capitalized if skill_key(capitalized) == key else name
+    return name
+
+
+>>>>>>> Stashed changes
 class NLPSkillExtractor:
     """NER extraction followed by dynamic SBERT normalization."""
     def __init__(self, checkpoint):
@@ -373,15 +423,25 @@ class NLPSkillExtractor:
                 name = normalize_whitespace(unicodedata.normalize('NFC', span['text']))
                 if not name:
                     continue
+<<<<<<< Updated upstream
                 normalized = unicodedata.normalize('NFC', name.casefold())
                 sid = canonical_hash(['ner-skill-v1', label, normalized])
                 self.skills[sid] = dict(skill_id=sid, skill_name=normalized, skill_type=label)
+=======
+                display_name = display_skill_name(skill_key(name))
+                sid = skill_identity(label, name)
+                self.skills[sid] = dict(skill_id=sid, skill_name=display_name, skill_type=label)
+>>>>>>> Stashed changes
                 a, b = span['start'], span['end']
                 score = float(span['score'])
                 if not 0 <= score <= 1:
                     raise RuntimeError('Invalid NER confidence')
                 row = dict(job_id=job_id, skill_id=sid,
+<<<<<<< Updated upstream
                            skill_name=normalized, skill_type=label,
+=======
+                           skill_name=display_name, skill_type=label,
+>>>>>>> Stashed changes
                            extracted_skill_name=name, similarity_score=1.0,
                            raw_skill_text=text[max(0,a-100):min(len(text),b+100)],
                            confidence_score=score)
@@ -393,6 +453,7 @@ class NLPSkillExtractor:
 def normalize_skills_sbert(entries, extractor, previous_dir):
     """Deterministic representative matching, restricted to the same NER type."""
     import numpy as np
+<<<<<<< Updated upstream
     from sentence_transformers import SentenceTransformer
     threshold = float(os.getenv('JOBS_SBERT_THRESHOLD', '0.85'))
     if not 0 <= threshold <= 1:
@@ -401,12 +462,29 @@ def normalize_skills_sbert(entries, extractor, previous_dir):
     if not candidates:
         return entries
     # Retain prior representatives to avoid unnecessary ID changes.
+=======
+    threshold = float(os.getenv('JOBS_SBERT_THRESHOLD', '0.85'))
+    if not 0 <= threshold <= 1:
+        raise ValueError('Invalid SBERT threshold')
+    frequencies = Counter((r['skill_type'], skill_key(r['skill_name'])) for entry in entries for r in entry[3])
+    candidates = set(frequencies)
+    if not candidates:
+        return entries
+    # Retain only prior representatives independently observed in this run.
+    # This prevents an obsolete malformed name from attracting fresh candidates.
+>>>>>>> Stashed changes
     prior = set()
     if previous_dir is not None:
         import pyarrow.parquet as pq
         path = previous_dir / 'job_skills.parquet'
         if path.exists() and {'skill_type', 'skill_name', 'similarity_score'}.issubset(pq.read_schema(path).names):
+<<<<<<< Updated upstream
             prior = {(r['skill_type'], r['skill_name']) for r in pq.read_table(path, columns=['skill_type','skill_name']).to_pylist()}
+=======
+            prior = {(r['skill_type'], skill_key(r['skill_name'])) for r in pq.read_table(path, columns=['skill_type','skill_name']).to_pylist()}
+    prior &= candidates
+    from sentence_transformers import SentenceTransformer
+>>>>>>> Stashed changes
     model = SentenceTransformer(os.getenv('JOBS_SBERT_MODEL', 'sentence-transformers/paraphrase-multilingual-mpnet-base-v2'), device='cpu')
     keys = sorted(candidates | prior)
     names = sorted({name for _, name in keys})
@@ -420,7 +498,12 @@ def normalize_skills_sbert(entries, extractor, previous_dir):
         rep_set = set(reps)
         matrix = np.empty((len(keys), vectors.shape[1]), dtype=vectors.dtype)
         for i,name in enumerate(reps): matrix[i] = vectors[index[name]]
+<<<<<<< Updated upstream
         for name in sorted(n for t,n in candidates if t == label):
+=======
+        for name in sorted((n for t,n in candidates if t == label),
+                           key=lambda n: (-frequencies[label,n], n)):
+>>>>>>> Stashed changes
             if name in rep_set:
                 mapping[label,name] = (name,1.0)
                 continue
@@ -441,8 +524,14 @@ def normalize_skills_sbert(entries, extractor, previous_dir):
         selected = {}
         for row in rows:
             label = row['skill_type']
+<<<<<<< Updated upstream
             name, score = mapping[label,row['skill_name']]
             sid = canonical_hash(['ner-skill-v1',label,name])
+=======
+            key, score = mapping[label, skill_key(row['skill_name'])]
+            sid = skill_identity(label, key)
+            name = display_skill_name(key)
+>>>>>>> Stashed changes
             r = dict(row,skill_id=sid,skill_name=name,similarity_score=score)
             extractor.skills[sid] = dict(skill_id=sid,skill_name=name,skill_type=label)
             if sid not in selected or (r['confidence_score'],r['similarity_score']) > (selected[sid]['confidence_score'],selected[sid]['similarity_score']):
@@ -642,7 +731,11 @@ def validate_tables(tables, skill_ids, location_ids):
     for r in tables['job_skills']:
         if r['job_id'] not in jobs or r['skill_id'] not in skill_ids: raise ValueError('Skill FK failed')
         if r['skill_type'] not in {'HARD_SKILL', 'SOFT_SKILL'}: raise ValueError('Invalid skill type')
+<<<<<<< Updated upstream
         if r['skill_id'] != canonical_hash(['ner-skill-v1', r['skill_type'], r['skill_name']]): raise ValueError('Skill identity mismatch')
+=======
+        if r['skill_id'] != skill_identity(r['skill_type'], r['skill_name']): raise ValueError('Skill identity mismatch')
+>>>>>>> Stashed changes
         if not -1 <= r['similarity_score'] <= 1: raise ValueError('Invalid similarity')
         if r['confidence_score'] is not None and not 0 <= r['confidence_score'] <= 1: raise ValueError('Invalid confidence')
 
@@ -1052,6 +1145,7 @@ def deduplicate_business_jobs(entries):
 ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger('silver.jobs')
 
+<<<<<<< Updated upstream
 # Checkpoint da danh gia o vong 500; duong dan tuong doi voi thu muc project,
 # khong phu thuoc vao thu muc lam viec hay duong dan tuyet doi cua Windows.
 DEFAULT_NER_CHECKPOINT = ROOT / 'data' / 'nlp' / 'models_ai_trial' / 'round_000500' / 'model'
@@ -1075,6 +1169,68 @@ def resolve_ner_checkpoint():
     return str(checkpoint)
 
 
+=======
+DEFAULT_NER = ROOT / 'data' / 'nlp' / 'models' / 'round_003000' / 'model'
+
+
+def resolve_ner_checkpoint():
+    """Use the local 3,000-document model unless JOBS_NER_MODEL is set."""
+    override = os.getenv('JOBS_NER_MODEL', '').strip()
+    checkpoint = Path(override).expanduser() if override else DEFAULT_NER
+    if not checkpoint.is_absolute():
+        checkpoint = ROOT / checkpoint
+    checkpoint = checkpoint.resolve()
+    if override:
+        LOG.info('Ưu tiên JOBS_NER_MODEL=%s', checkpoint)
+    if not checkpoint.is_dir():
+        raise FileNotFoundError(
+            f'Không tìm thấy thư mục NER {checkpoint}. Kiểm tra JOBS_NER_MODEL '
+            'và đường dẫn data/nlp/models/round_003000/model. '
+            'Nếu dùng Docker, kiểm tra volume ./data:/opt/airflow/data.'
+        )
+    # Detect incomplete downloads before starting Spark. Preserve support
+    # for explicit local Hugging Face checkpoints with other serializations.
+    required = ['config.json']
+    if not override:
+        required.extend(['tokenizer.json', 'model.safetensors'])
+    missing = [f for f in required
+               if not (checkpoint / f).is_file() or not (checkpoint / f).stat().st_size]
+    if missing:
+        raise FileNotFoundError(
+            f"Thiếu tệp hoặc tệp rỗng trong {checkpoint}: {', '.join(missing)}. "
+            'Cần sao chép đủ thư mục model.'
+        )
+    if not override:
+        selection = checkpoint.parents[1] / 'selection.json'
+        if selection.is_file():
+            try:
+                info = json.loads(selection.read_text(encoding='utf-8-sig'))
+                selected = info.get('model') if isinstance(info, dict) else None
+                if not isinstance(selected, str) or not selected.strip():
+                    LOG.warning('Không tìm thấy trường model hợp lệ trong %s', selection)
+                elif selected.replace('\\', '/').rstrip('/') != 'round_003000/model':
+                    LOG.warning('selection.json đề xuất %r. ETL đang dùng %s. '
+                                'Có thể đổi bằng JOBS_NER_MODEL.', selected, checkpoint)
+            except (OSError, ValueError) as exc:
+                LOG.warning('Không đọc được %s, vẫn dùng %s (%s)', selection, checkpoint, exc)
+    return str(checkpoint)
+
+
+def check_ner():
+    """Exercise real inference without Spark, SBERT, MinIO or Silver writes."""
+    extractor = configure_skill_extractor()
+    text = 'Ứng viên cần thành thạo Python, SQL, có kỹ năng giao tiếp và làm việc nhóm.'
+    rows = extractor.extract('demo', [text])
+    print(json.dumps({'checkpoint': extractor.checkpoint, 'text': text,
+                      'skills': [{k: row[k] for k in ('skill_name', 'skill_type',
+                                  'extracted_skill_name', 'confidence_score')} for row in rows]},
+                     ensure_ascii=False, indent=2))
+    if not rows:
+        LOG.warning('Mô hình chạy được nhưng không có kỹ năng vượt ngưỡng trên câu thử.')
+    print('NER_INFERENCE_OK')
+
+
+>>>>>>> Stashed changes
 def configure_skill_extractor():
     checkpoint = resolve_ner_checkpoint()
     sys.path.insert(0, str(ROOT))
@@ -1307,7 +1463,14 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
                  for p in sorted(stage.rglob('*')) if p.is_file()}
         manifest = dict(dataset='silver.jobs',status='completed',snapshot_id=snapshot_id,
             processed_at=now,format=effective_format,location_policy=location_policy,
+<<<<<<< Updated upstream
             skill_extraction='ner-sbert-dynamic-v1',ner_checkpoint=skills.checkpoint,
+=======
+            skill_extraction='ner-sbert-dynamic-v2',ner_checkpoint=skills.checkpoint,
+            ner_aggregation=os.getenv('JOBS_NER_AGGREGATION','first'),
+            ner_min_confidence=float(os.getenv('JOBS_NER_MIN_CONFIDENCE','0.75')),
+            sbert_threshold=float(os.getenv('JOBS_SBERT_THRESHOLD','0.85')),
+>>>>>>> Stashed changes
             input_manifests=inputs,code_sha256=file_hash(Path(__file__)),
             table_counts=metrics['table_counts'],checks=dict(primary_keys=True,foreign_keys=True,ranges=True),files=files)
         write_json(stage/'manifest.json',manifest)
@@ -1343,8 +1506,16 @@ def main(argv=None):
     parser.add_argument('--bucket',default='silver')
     parser.add_argument('--prefix',default='jobs')
     parser.add_argument('--create-bucket',action='store_true')
+    parser.add_argument('--check-ner', action='store_true', help='Chạy thử NER một câu, không ghi Silver')
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
+    if args.check_ner:
+        try:
+            check_ner()
+            return 0
+        except Exception:
+            LOG.exception('Không thể chạy thử NER')
+            return 1
     try:
         options = dict(output_dir=args.output_dir,mapping_dir=args.mapping_dir,
             location_policy=args.location_policy,output_format=args.format,upload=args.minio,

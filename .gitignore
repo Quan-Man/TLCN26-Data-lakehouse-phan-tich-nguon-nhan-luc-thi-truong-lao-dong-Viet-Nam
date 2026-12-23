@@ -58,4 +58,12 @@ training_args.bin
 /full_model.zip
 
 minio-data/
+<<<<<<< Updated upstream
 postgres-data/
+=======
+postgres-data/
+# Large NLP data and cache files
+data/kaggle/input/winners.jsonl
+data/kaggle/output/ner_cache.sqlite
+data/kaggle/output/ner_cache_segmented.sqlite
+>>>>>>> Stashed changes

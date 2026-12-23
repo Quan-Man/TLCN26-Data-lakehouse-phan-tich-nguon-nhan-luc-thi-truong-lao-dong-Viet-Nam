@@ -30,33 +30,49 @@ FK_COLUMNS = ('location_key', 'company_key')
 
 
 def build_job_dimensions(spark=None, *, gold_root=None, shared_root=None,
-                         skill_source=None, as_of=None, dry_run=False,
-                         max_reference_rows=100000, return_rows=False):
+                         skill_source=None, silver_root=None, as_of=None, dry_run=False,
+                         max_reference_rows=100000, return_rows=False, allow_same_day_delete=False):
     gold_root = (gold_root or os.getenv('JOBS_GOLD_ROOT', 's3a://gold/jobs')).rstrip('/')
     shared_root = (shared_root or os.getenv('SHARED_GOLD_ROOT', 's3a://gold/shared')).rstrip('/')
-    mapping_root = os.getenv('SHARED_MAPPING_ROOT', '/opt/airflow/configs/mappings').rstrip('/')
-    skill_source = skill_source or f'{mapping_root}/skill_dictionary.csv'
+    silver_root = normalize_s3a_root(silver_root or os.getenv('JOBS_SILVER_ROOT', 's3a://silver/jobs'))
+    skill_source = normalize_s3a_root(skill_source) if skill_source else None
     path = f'{gold_root}/dim_skill'
     legacy_path = f'{shared_root}/dim_skill'
-    if path == legacy_path or any(p.startswith('s3://') for p in (path, legacy_path, skill_source)):
+    if path == legacy_path or any(p.startswith('s3://') for p in (path, legacy_path, skill_source or silver_root)):
         raise ValueError('Use distinct Gold roots and Spark s3a:// paths')
     spec = shared.SPECS['skill']
     schema = shared.dimension_schema(spec)
     as_of = shared.parse_date(as_of, 'as_of') or date.today()
     owns = spark is None
-    spark = spark or shared.make_spark('gold-job-dimensions', any(p.startswith('s3a://') for p in (path, legacy_path, skill_source)))
+    spark = spark or shared.make_spark('gold-job-dimensions', any(p.startswith('s3a://') for p in (path, legacy_path, skill_source or silver_root)))
     try:
-        source = shared.bounded_rows(shared.read_catalog(spark, skill_source, spec), max_reference_rows)
+        skill_source = skill_source or f'{resolve_silver_snapshot(spark, silver_root)}/references/ner_skills.jsonl'
+        from pyspark.sql import types as T, functions as F
+        if not shared.hadoop_exists(spark, skill_source):
+            raise FileNotFoundError(f'Missing NER skill catalog: {skill_source}')
+        catalog_schema = T.StructType([T.StructField(c, T.StringType()) for c in
+                                      ('skill_id', 'skill_name', 'skill_type')])
+        catalog = spark.read.schema(catalog_schema).option('mode', 'FAILFAST').json(skill_source)
+        fail_if(catalog, clean(F.col('skill_id')).isNull() | clean(F.col('skill_name')).isNull()
+                | F.col('skill_type').isNull() | ~F.col('skill_type').isin('HARD_SKILL', 'SOFT_SKILL'),
+                'NER catalog: invalid skill identity, name or type')
+        catalog = catalog.distinct()
+        unique(catalog, ['skill_id'], 'NER catalog')
+        source = shared.bounded_rows(catalog, max_reference_rows)
         target = shared.existing_delta(spark, path, schema)
         old = shared.bounded_rows(target, max_reference_rows) if target is not None else None
         legacy = shared.existing_delta(spark, legacy_path, schema) if old is None else None
         previous = shared.bounded_rows(legacy, max_reference_rows) if legacy is not None else (old or [])
-        rows = shared.reconcile_dimension(source, previous, spec, as_of)
+        rows = shared.reconcile_skill_snapshot(source, previous, spec, as_of)
+        shared.validate_dimension(rows, spec)
         if len(rows) > max_reference_rows:
             raise ValueError('dim_skill: history exceeds max_reference_rows')
-        written = False if dry_run else shared.merge_rows(spark, path, rows, schema, spec.key_column, old)
+        removed = {r[spec.key_column] for r in previous} - {r[spec.key_column] for r in rows}
+        if removed and not dry_run and not allow_same_day_delete:
+            raise ValueError('Same-day deletion requires parent/retained fact preflight')
+        written = False if dry_run else shared.merge_rows(spark, path, rows, schema, spec.key_column, old, delete_missing=bool(removed))
         report = {'dim_skill': {'rows': len(rows), 'path': path, 'written': written,
-                'dry_run': dry_run, 'seeded_from_legacy': legacy is not None}}
+                'dry_run': dry_run, 'same_day_removed': len(removed), 'skill_source': skill_source, 'seeded_from_legacy': legacy is not None}}
         return (report, rows) if return_rows else report
     finally:
         if owns:
@@ -73,6 +89,24 @@ def normalize_s3a_root(path):
     if value.startswith('s3a://'):
         return value.rstrip('/')
     return value.rstrip('/')
+
+
+def resolve_silver_snapshot(spark, silver_root):
+    """Resolve the immutable snapshot published by Silver, not current/ references."""
+    root = normalize_s3a_root(silver_root)
+    pointer_path = f'{root}/latest.json'
+    if not shared.hadoop_exists(spark, pointer_path):
+        raise FileNotFoundError(pointer_path)
+    rows = spark.read.option('multiLine', 'true').option('mode', 'FAILFAST').json(pointer_path).take(2)
+    if len(rows) != 1:
+        raise ValueError('Expected one Silver latest.json pointer')
+    pointer = rows[0].asDict()
+    snapshot = pointer.get('snapshot')
+    if (pointer.get('status') != 'completed' or not isinstance(snapshot, str)
+            or len(snapshot.split('/')) != 2 or not snapshot.startswith('snapshots/')
+            or snapshot.split('/')[1] in ('', '.', '..') or '\\' in snapshot):
+        raise ValueError('Invalid or incomplete Silver snapshot pointer')
+    return f'{root}/{snapshot}'
 
 
 def resolve_silver_table_path(silver_root, table_name, exists):
@@ -208,20 +242,15 @@ def prepare_jobs(frame):
 
 def prepare_skills(frame):
     from pyspark.sql import functions as F, types as T
-    require_columns(frame, ('job_id', 'skill_id', 'is_required'), 'job_skills')
+    require_columns(frame, ('job_id', 'skill_id'), 'job_skills')
     for column in ('job_id', 'skill_id'):
         if not isinstance(frame.schema[column].dataType, T.StringType):
             raise ValueError(f'job_skills.{column} must be STRING')
     frame = frame.select(clean(F.col('job_id')).alias('job_id'),
-                         clean(F.col('skill_id')).alias('skill_id'), 'is_required')
-    frame = frame.withColumn('_required', try_cast('is_required', 'boolean'))
+                         clean(F.col('skill_id')).alias('skill_id'))
     fail_if(frame, F.col('job_id').isNull() | F.col('skill_id').isNull(),
             'job_skills: NULL/blank job_id or skill_id')
-    fail_if(frame, clean(F.col('is_required')).isNotNull() & F.col('_required').isNull(),
-            'job_skills.is_required must be true/false/NULL')
-    frame = frame.drop('is_required').withColumnRenamed('_required', 'is_required').distinct()
-    unique(frame, ['job_id', 'skill_id'], 'job_skills (conflicting required flags)')
-    return frame
+    return frame.distinct()
 
 
 def activity_columns(frame, reference_date):
@@ -485,7 +514,9 @@ def build_jobs_gold(spark=None, *, silver_root=None, shared_root=None, gold_root
     bridge_report = None
     try:
         dimensions = validated_shared(spark, shared_root, max_reference_rows)
-        skills = load_silver_table(spark, silver_root, 'job_skills')
+        snapshot_root = resolve_silver_snapshot(spark, silver_root)
+        skill_source = f'{snapshot_root}/references/ner_skills.jsonl'
+        skills = load_silver_table(spark, snapshot_root, 'job_skills')
         fact_path = f'{gold_root}/fact_job_posting'
         skill_spec = shared.SPECS['skill']
         skill_path = f'{gold_root}/dim_skill'
@@ -498,10 +529,13 @@ def build_jobs_gold(spark=None, *, silver_root=None, shared_root=None, gold_root
                 spark.read.format('delta').load(f'{gold_root}/fact_job_skill'), skills, dimensions['skill'])
             LOG.info('Skill reconciliation: %s', result)
             return result
-        skill_report, skill_rows = build_job_dimensions(spark, gold_root=gold_root, shared_root=shared_root, as_of=reference_date, dry_run=True, max_reference_rows=max_reference_rows, return_rows=True)
+        skill_report, skill_rows = build_job_dimensions(spark, gold_root=gold_root, shared_root=shared_root, skill_source=skill_source, as_of=reference_date, dry_run=True, max_reference_rows=max_reference_rows, return_rows=True)
         skill_dimension = spark.createDataFrame(skill_rows, shared.dimension_schema(skill_spec))
-        jobs = load_silver_table(spark, silver_root, 'job_postings')
-        companies = load_silver_table(spark, silver_root, 'companies')
+        catalog_ids = spark.read.schema('skill_id STRING').option('mode', 'FAILFAST').json(skill_source).select('skill_id').distinct()
+        if prepare_skills(skills).select('skill_id').distinct().join(catalog_ids, 'skill_id', 'left_anti').limit(1).count():
+            raise ValueError('Silver job_skills contains IDs absent from its NER catalog')
+        jobs = load_silver_table(spark, snapshot_root, 'job_postings')
+        companies = load_silver_table(spark, snapshot_root, 'companies')
         company_path, company_schema = f'{gold_root}/dim_company', shared.dimension_schema(COMPANY)
         old_company = shared.existing_delta(spark, company_path, company_schema)
         old_company_rows = shared.bounded_rows(old_company, max_reference_rows) if old_company is not None else None
@@ -545,12 +579,29 @@ def build_jobs_gold(spark=None, *, silver_root=None, shared_root=None, gold_root
         evidence = evidence.withColumn('_skill_date', F.col('posted_date' if dimension_date_policy == 'posted' else 'reference_date'))
         coverage = lookup(evidence, skill_dimension, skill_spec, 'skill_id', '_skill_date', 'skill_key')
         fail_if(coverage, F.col('skill_key') == '0', 'Unresolved skill ID/effective date; fix skill catalog before Gold writes')
+        # Verify retained historical evidence against the proposed dimension.
+        child_path = f'{gold_root}/fact_job_skill'
+        prior_child = compatible_fact(spark, child_path, None)
+        retained = cached.where(~F.col('seen_in_silver'))
+        if prior_child is None:
+            if retained.limit(1).count():
+                raise ValueError('Retained jobs require prior skill evidence')
+        else:
+            require_columns(prior_child, ('job_id', 'job_fact_key', 'skill_id', 'skill_key'), 'prior child')
+            fail_if(prior_child.join(cached.select('job_fact_key'), 'job_fact_key', 'left_anti'), F.lit(True), 'Prior child has orphan parent')
+            historical = prior_child.select('job_fact_key', 'skill_id', 'skill_key').join(
+                retained.select('job_fact_key', 'posted_date', 'skill_count_as_of', 'dimension_date_policy'), 'job_fact_key')
+            historical = historical.withColumn('_skill_date', F.when(F.col('dimension_date_policy') == 'posted', F.col('posted_date')).otherwise(F.col('skill_count_as_of')))
+            checked = lookup(historical, skill_dimension, skill_spec, 'skill_id', '_skill_date', '_expected_key')
+            fail_if(checked, (F.col('_expected_key') == '0') | ~F.col('_expected_key').eqNullSafe(F.col('skill_key')), 'Same-day correction would invalidate retained historical skill evidence; explicit migration required')
         metrics = cached.agg(*[
             F.sum(F.when(F.col(key) == '0', 1).otherwise(0)).alias(f'unknown_{key}') for key in FK_COLUMNS
         ]).first().asDict()
         company_written = fact_written = False
         if not dry_run:
-            skill_report = build_job_dimensions(spark, gold_root=gold_root, shared_root=shared_root, as_of=reference_date, max_reference_rows=max_reference_rows)
+            if resolve_silver_snapshot(spark, silver_root) != snapshot_root:
+                raise RuntimeError('Silver snapshot changed during Gold preflight; retry batch')
+            skill_report = build_job_dimensions(spark, gold_root=gold_root, shared_root=shared_root, skill_source=skill_source, as_of=reference_date, max_reference_rows=max_reference_rows, allow_same_day_delete=True)
             company_written = shared.merge_rows(spark, company_path, company_rows, company_schema,
                                                   'company_key', old_company_rows)
             if migrate:

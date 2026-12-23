@@ -15,7 +15,7 @@ except ImportError:
 
 LOG = logging.getLogger(__name__)
 PAIR = ['job_fact_key', 'skill_key']
-EVIDENCE = ('job_id', 'skill_id', 'is_required', 'required_level', 'years_required', 'confidence_score')
+EVIDENCE = ('job_id', 'skill_id', 'required_level', 'years_required', 'confidence_score')
 PAIR_IDENTITIES = ('job_id', 'skill_id')
 CONTEXT = {'date_key': 'posted_date_key', 'location_key': 'location_key'}
 # 'occupation_key' and 'industry_key' are disabled on fact_job_posting.
@@ -73,7 +73,7 @@ def assert_version(spark, path, version):
 def prepare_evidence(source):
     """Dedup only identical canonical evidence; contradictory pairs are errors."""
     from pyspark.sql import functions as F, types as T
-    jobs.require_columns(source, ('job_id', 'skill_id', 'is_required'), 'Silver job_skills')
+    jobs.require_columns(source, ('job_id', 'skill_id'), 'Silver job_skills')
     for column in ('job_id', 'skill_id'):
         if not isinstance(source.schema[column].dataType, T.StringType):
             raise ValueError(f'Silver job_skills.{column} must be STRING')
@@ -85,7 +85,7 @@ def prepare_evidence(source):
         source = source.withColumn(column, jobs.clean(F.col(column)))
     jobs.fail_if(source, F.col('job_id').isNull() | F.col('skill_id').isNull(),
                  'Silver job_skills: NULL/blank job_id or skill_id')
-    for column, dtype in [('is_required', 'boolean'), ('years_required', 'decimal(8,2)'),
+    for column, dtype in [('years_required', 'decimal(8,2)'),
                            ('confidence_score', 'double')]:
         source = source.withColumn('_parsed', jobs.try_cast(column, dtype))
         jobs.fail_if(source, jobs.clean(F.col(column)).isNotNull() & F.col('_parsed').isNull(),
@@ -184,7 +184,11 @@ def desired_snapshot(spark, evidence, parent, dim_skill, old_child):
         base = fresh
     else:
         # Orphans in a prior child table require repair, not an implicit delete.
-        validate_child(old_child, parent, dim_skill, check_context=False)
+        jobs.unique(old_child, PAIR, 'prior fact_job_skill')
+        jobs.unique(old_child, ['job_id', 'skill_id'], 'prior fact_job_skill business grain')
+        if old_child.join(parent.select('job_fact_key'), 'job_fact_key', 'left_anti').limit(1).count():
+            raise ValueError('Prior child has orphan parent')
+        validate_child(old_child.join(retained.select('job_fact_key'), 'job_fact_key', 'inner'), parent, dim_skill, check_context=False)
         prior = old_child.join(retained.select('job_fact_key'), 'job_fact_key', 'inner').select(*PAIR_IDENTITIES)
         base = fresh.unionByName(prior)
     # Join every row to the parent once; primary location and date are not re-inferred.
@@ -194,7 +198,7 @@ def desired_snapshot(spark, evidence, parent, dim_skill, old_child):
         F.col('p.location_key'),
         F.col('p.reference_date'), F.col('p.skill_count_as_of').alias('skill_source_as_of'),
         F.when(F.col('p.dimension_date_policy') == 'posted', F.col('p.posted_date'))
-         .otherwise(F.col('p.reference_date')).alias('_lookup_date'))
+         .otherwise(F.col('p.skill_count_as_of')).alias('_lookup_date'))
     keyed = jobs.lookup(contextual, dim_skill, shared.SPECS['skill'], 'skill_id', '_lookup_date', 'skill_key')
     jobs.fail_if(keyed, F.col('skill_key') == '0',
         'Unresolved skill ID/effective date: keep evidence in Silver and fix mapping; do not publish unknown skill pairs')
@@ -260,7 +264,8 @@ def build_fact_job_skill(spark=None, *, silver_root=None, shared_root=None, gold
             raise ValueError('dim_date must have one unknown date member')
         parent = load(f'{gold_root}/fact_job_posting')
         reference_date = validate_parent(parent, dimensions, reference_date)
-        raw = jobs.load_silver_table(spark, silver_root, 'job_skills')
+        snapshot_root = jobs.resolve_silver_snapshot(spark, silver_root)
+        raw = jobs.load_silver_table(spark, snapshot_root, 'job_skills')
         evidence = prepare_evidence(raw).persist(StorageLevel.MEMORY_AND_DISK)
         cached.append(evidence)
         evidence.count()
@@ -272,7 +277,7 @@ def build_fact_job_skill(spark=None, *, silver_root=None, shared_root=None, gold
             actual = {f.name: f.dataType for f in old.schema}
             removed = {'occupation_key', 'industry_key', 'is_required', 'required_level', 'years_required', 'confidence_score'}
             if actual != wanted:
-                if set(actual) - set(wanted) != removed or any(actual.get(c) != t for c, t in wanted.items()):
+                if not (set(actual) - set(wanted)) <= removed or any(actual.get(c) != t for c, t in wanted.items()):
                     raise ValueError('Unsupported fact_job_skill schema migration')
                 schema_migration = True
                 old = old.select(*wanted)
@@ -293,6 +298,8 @@ def build_fact_job_skill(spark=None, *, silver_root=None, shared_root=None, gold
         if not dry_run:
             # Detect known upstream/target changes before committing. Orchestration
             # still must serialize writers: this is not a distributed lock.
+            if jobs.resolve_silver_snapshot(spark, silver_root) != snapshot_root:
+                raise RuntimeError('Silver snapshot changed during preflight; retry batch')
             for input_path, version in pinned.items():
                 assert_version(spark, input_path, version)
             if schema_migration:
@@ -326,7 +333,7 @@ def main():
     parser.add_argument('--reference-date', help='Must equal parent snapshot date; inferred when omitted')
     parser.add_argument('--max-reference-rows', type=int, default=100000)
     parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--replace-fact-schema', action='store_true', help='Allow overwrite to remove the six legacy fact columns')
+    parser.add_argument('--replace-fact-schema', action='store_true', help='Allow overwrite to remove supported legacy fact columns')
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     print(json.dumps(build_fact_job_skill(**vars(args)), ensure_ascii=False, indent=2))

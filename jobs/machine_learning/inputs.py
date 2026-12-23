@@ -81,7 +81,14 @@ def prepare(data, config):
         raise ValueError('Current/future month is incomplete')
     patterns = {str(g): [re.compile(p, re.I) for p in pats] for g,pats in config['title_patterns'].items()}
     if not patterns or any(not v for v in patterns.values()): raise ValueError('Empty title mapping')
-    jobs = data['jobs'].copy(); edu = data['education'].copy(); skills = data['skills'].copy(); eco = data['economy'].copy()
+    # Normalize both live Trino frames and CSV extracts identically.
+    jobs, edu, skills, eco = (
+        data[name].copy().replace(r'^\s*$', pd.NA, regex=True)
+        for name in ('jobs', 'education', 'skills', 'economy'))
+    for frame, cols in ((jobs, ['job_fact_key']), (skills, ['job_fact_key', 'skill_id']),
+                        (edu, ['admission_fact_key', 'group_code', 'university_key', 'quota_group_id'])):
+        for col in cols:
+            frame[col] = frame[col].astype('string').str.strip()
     for df, cols in [(jobs,['job_fact_key']), (edu,['admission_fact_key']), (skills,['job_fact_key','skill_id'])]:
         if df[cols].isna().any().any() or df.duplicated(cols).any(): raise ValueError(f'Invalid grain: {cols}')
     jobs['month'] = pd.to_datetime(jobs.posted_date, errors='raise').dt.to_period('M')
@@ -92,9 +99,15 @@ def prepare(data, config):
         return hits[0] if len(hits)==1 else None
     jobs['group_code'] = jobs.job_title.map(classify)
     jobs['salary_vnd'] = pd.to_numeric(jobs.salary_vnd, errors='raise')
+    # Missing/invalid salary must not enter the median as a real zero salary.
+    jobs['salary_vnd'] = jobs.salary_vnd.where(jobs.salary_vnd.gt(0) & jobs.salary_vnd.lt(float('inf')))
     # Report coverage for all jobs, including ambiguous/unmatched ones.
     coverage = jobs.groupby('month').group_code.agg(total_jobs='size', mapped_jobs='count').reindex(months,fill_value=0)
     coverage['mapping_coverage'] = coverage.mapped_jobs / coverage.total_jobs.replace(0,float('nan'))
+    coverage['source_count'] = jobs.groupby('month').source_name.nunique().reindex(months,fill_value=0)
+    coverage['sources'] = jobs.groupby('month').source_name.agg(
+        lambda names: ' | '.join(sorted(set(names.dropna().astype(str))))).reindex(months,fill_value='')
+    coverage['crawl_coverage_verified'] = bool(config.get('crawl_coverage_verified', False))
     min_cov = float(config.get('min_mapping_coverage',.7))
     if not 0 < min_cov <= 1: raise ValueError('Invalid min_mapping_coverage')
     if coverage.mapping_coverage.isna().any() or (coverage.mapping_coverage < min_cov).any():
@@ -102,7 +115,8 @@ def prepare(data, config):
     edu['group_code'] = edu.group_code.astype('string'); edu['year'] = pd.to_numeric(edu.year, errors='raise').astype(int)
     for c in ['quota','tuition']: edu[c] = pd.to_numeric(edu[c],errors='raise')
     if not set(patterns) <= set(edu.group_code.dropna()): raise ValueError('Mapping includes unknown Education group codes')
-    if (edu.quota.dropna()<0).any(): raise ValueError('Negative quota')
+    if ((edu.quota.dropna() < 0) | (edu.quota.dropna() == float('inf'))).any():
+        raise ValueError('Invalid quota')
     # Shared quotas are deliberately excluded; no arbitrary allocation to a major.
     edu['direct_quota'] = edu.quota.where(edu.quota_group_id.isna())
     unit = config.get('tuition_unit')
@@ -133,3 +147,4 @@ def prepare(data, config):
     panel[['posting_count','salary_count']] = panel[['posting_count','salary_count']].fillna(0)
     panel['year'] = panel.month.dt.year
     return dict(jobs=mapped,education=edu,annual_education=e,economy=economic,skills=skills,panel=panel,coverage=coverage.reset_index(names='month'),months=months)
+
