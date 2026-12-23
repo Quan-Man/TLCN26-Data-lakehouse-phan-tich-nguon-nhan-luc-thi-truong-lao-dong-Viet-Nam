@@ -117,8 +117,9 @@ def context(path):
                     rf_scenario_yoy_pct=100*(end.rf_full/rf_start-1))
         rows.append(item)
     result = pd.DataFrame(rows)
-    if not result.status.eq('CONTEXT_ONLY').any():
-        raise ValueError('Cần dự báo Economic 2027 với gốc 2026, hoặc cặp dự báo 2026 và 2027 cùng năm gốc.')
+    for col in ['employment_yoy_pct','rf_scenario_yoy_pct']:
+        if col not in result:
+            result[col] = np.nan
     return result
 
 
@@ -139,11 +140,12 @@ def run(folder, raw, economic, output):
     forecast = forecast.reset_index()
     econ = context(economic)
     gap = pd.read_csv(folder/'ml_training_gap.csv')
-    j = gap.query("source=='pooled' and lag_years==0 and job_year==2026 and in_scope")
-    if j.empty or not j.quota.eq(j.field_code.map(matrix.loc[2026])).all():
+    j = gap.query("source=='pooled' and lag_years==0 and job_year==2026")
+    if not j.quota.eq(j.field_code.map(matrix.loc[2026])).all():
         raise ValueError('Kiểm tra ml_training_gap.csv và education_mapping.csv có cùng lần chạy năm 2026.')
-    scope = j[['field_code','jobs']].rename(columns={'jobs':'sample_posts_2026'}).merge(
-        forecast, on='field_code', validate='1:1')
+    scope = forecast.merge(
+        j[['field_code','jobs']].rename(columns={'jobs':'sample_posts_2026'}),
+        on='field_code', how='left', validate='1:1')
     ref = econ[econ.status.eq('CONTEXT_ONLY')].groupby('field_code').agg(
         sector_count=('industry_id','nunique'),econ_min_pct=('employment_yoy_pct','min'),
         econ_max_pct=('employment_yoy_pct','max'),rf_min_pct=('rf_scenario_yoy_pct','min'),

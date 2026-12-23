@@ -45,7 +45,7 @@ def load_jobs(paths):
     d["source_name"] = d.source_name.map(clean)
     d["crawled_at"] = pd.to_datetime(d.crawled_at, utc=True, errors="raise", format="mixed")
     if d.crawled_at.isna().all():
-        raise ValueError("Thiếu toàn bộ ngày crawl")
+        print("Không có thời điểm crawl hợp lệ, chưa thể đối chiếu Jobs.")
     d = d.sort_values("crawled_at", kind="stable", na_position="first").drop_duplicates(KEY, keep="last").copy()
     raw = d.posted_date.astype("string").str.strip()
     a = raw.str.extract(r"^(\d{1,2}[-/]\d{1,2}[-/]\d{4})", expand=False)
@@ -75,7 +75,8 @@ def load_jobs(paths):
         else:
             f, rule = None, UNRESOLVED
         return cat, "|".join(f"{k}={v}" for k,v in hits.items()), f, rule
-    d[["category_field","evidence","field_code","rule"]] = [assign(r) for r in d.itertuples()]
+    d[["category_field","evidence","field_code","rule"]] = pd.DataFrame(
+        [assign(r) for r in d.itertuples()], index=d.index, columns=range(4))
     return d
 
 
@@ -131,8 +132,8 @@ def run(jobs,education,output,year=2026):
     edu=load_education(education)
     d["in_period"]=d.posted.dt.year.eq(year) & ~d.bad_date
     j=d[d.in_period].copy()
-    if j.empty or year not in set(edu.year):
-        raise ValueError("Thiếu Jobs hoặc Education cho năm đã chọn")
+    if year not in set(edu.year):
+        raise ValueError("Thiếu Education cho năm đã chọn")
     save(d[KEY+["category_name","posted","bad_date","in_period","category_field","field_code","rule","evidence"]],"job_mapping")
     review=d[d.field_code.isna()].copy()
     review["job_title"]=review.job_title.astype("string").str.replace(r"^([\s]*[=+@-])",r"'\1",regex=True)
@@ -147,13 +148,14 @@ def run(jobs,education,output,year=2026):
         audit.append(dict(source=src,total=len(g),invalid_date=int(g.bad_date.sum()),other_year=int((~g.bad_date & ~g.in_period).sum()),
                          in_year=len(a),mapped=int(a.field_code.count()),review=int(a.field_code.isna().sum()),
                          first_date=a.posted.min(),last_date=a.posted.max()))
-    save(pd.DataFrame(audit),"jobs_coverage")
+    save(pd.DataFrame(audit, columns=["source","total","invalid_date","other_year","in_year",
+                                    "mapped","review","first_date","last_date"]),"jobs_coverage")
     save(edu.groupby("year").agg(records=("year","size"),universities=("university_key","nunique"),
         direct_rows=("direct_quota","count"),direct_quota=("direct_quota","sum"),
         mapped_direct_quota=("direct_quota",lambda s:s[edu.loc[s.index,"field_code"].notna()].sum())).reset_index(),"education_coverage")
     save(j.groupby(["source_name","category_name","rule","field_code"],dropna=False).size().reset_index(name="jobs"),"category_audit")
     scope=config("scope")
-    if not set(scope)<=set(FIELDS):
+    if set(scope)!=set(FIELDS):
         raise ValueError("Kiểm tra scope.json")
     tables=[compare(j,edu,year,lag,scope) for lag in [0,4] if year-lag in set(edu.year)]
     gap=pd.concat(tables,ignore_index=True)

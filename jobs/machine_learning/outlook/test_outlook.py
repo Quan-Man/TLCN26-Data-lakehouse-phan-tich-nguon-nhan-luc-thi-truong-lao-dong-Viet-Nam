@@ -27,6 +27,53 @@ class OutlookTest(unittest.TestCase):
             self.assertEqual(pair[3], 0)
             self.assertAlmostEqual(pair[4]["rf_full"], 10)
 
+            sectors = risk.industry_view(pd.DataFrame(sample), risk.pairs(pd.DataFrame(sample)))
+            self.assertEqual(len(sectors), 1)
+            self.assertEqual(sectors.iloc[0].base_2026, "Quan sát" if len(sample)==1 else "Dự báo")
+            self.assertAlmostEqual(sectors.iloc[0].rf_scenario_yoy_pct, 10)
+
+    def test_fields_without_job_coverage(self):
+        fields = list(mapping.FIELDS)
+        self.assertEqual(len(fields), 9)
+        self.assertEqual(set(mapping.config("scope")), set(fields))
+        frame = pd.DataFrame({"field_code":fields,"year":2026,"direct_quota":100})
+        jobs = pd.DataFrame({"field_code":["IT","ECO"],"source_name":["s","s"]})
+        gap = mapping.compare(jobs, frame, 2026, 0, fields)
+        pooled = gap[gap.source.eq("pooled")]
+        self.assertEqual(len(pooled),9)
+        self.assertEqual(pooled.jobs.isna().sum(),7)
+        self.assertTrue(pooled.loc[pooled.jobs.isna(),"gap_pp"].isna().all())
+        self.assertAlmostEqual(pooled.jobs_pct.sum(),100)
+
+    def test_complete_watch_without_any_posts(self):
+        fields = list(mapping.FIELDS)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            links = root/"links.json"
+            links.write_text('[{"field_code":"IT","industry_id":"i","industry":"tech"}]')
+            def save(name, data):
+                pd.DataFrame(data).to_csv(root/(name+".csv"), index=False)
+            save("education_forecast", dict(field_code=fields, field_name=fields, model="ridge",
+                 quota_2026=100, quota_2027=102, ridge=102, drift_3y=103, random_forest=101))
+            save("backtest", dict(field_code=fields, target_year=2026, actual=100, ridge=98))
+            save("ml_employment_forecast", [dict(industry_id=k, industry=n, year=2026,
+                 target_year=2027, model="unchanged", employment_by_industry=100,
+                 forecast_thousands=100, **{m:100 for m in risk.ECON})
+                 for k,n in [("i","tech"),("j","other")]])
+            save("ml_training_gap", dict(field_code=fields, quota=100, jobs=np.nan, job_year=2026,
+                 lag_years=0, source="pooled", in_scope=False))
+            save("category_audit", dict(field_code=[], source_name=[], jobs=[], rule=[]))
+            save("common_fields_check",dict(source=["pooled"], field_code=["IT"],in_scope=False,gap_pp=np.nan))
+            save("matched_months",dict(source=[], field_code=[], month=[], gap_pp=[]))
+            with patch("jobs.machine_learning.outlook.report.render"):
+                risk.analyze(root,root,root,links,root)
+            watch = pd.read_parquet(root/"gold_field_watch.parquet")
+            self.assertEqual(len(watch), 9)
+            self.assertTrue(watch.sample_jobs_2026.isna().all())
+            self.assertEqual(watch.status.eq("NO_REFERENCE").sum(),8)
+            self.assertEqual(watch.scenario_count.sum(),18)
+            self.assertEqual(len(pd.read_parquet(root/"gold_industry_outlook.parquet")),2)
+
     def test_silver_dates_and_conflict(self):
         jobs = pd.DataFrame(dict(source_name=["careerviet"]*3,job_id=["01","01","02"],
             job_title=["Cũ","Trưởng phòng Kinh doanh","Mới"],category_name=["Xây dựng"]*3,

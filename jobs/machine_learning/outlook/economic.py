@@ -55,7 +55,9 @@ def prepare(path,output):
     w=w[w.year<=origin]
     d = w[w.industry_id.isin(coverage.loc[coverage.included,"industry_id"])].copy()
     d = d.sort_values(IDX).merge(names,on="industry_id",how="left",validate="m:1")
-    if d.industry.isna().any() or d.empty or (d[Y]<=0).any() or not np.isfinite(d[list(UNITS)]).all().all():
+    # A newly eligible sector may predate the local label dictionary. Keep its stable ID.
+    d["industry"] = d.industry.fillna(d.industry_id)
+    if d.empty or (d[Y]<=0).any() or not np.isfinite(d[list(UNITS)]).all().all():
         raise ValueError("Kiểm tra tên ngành và dữ liệu chỉ tiêu")
     g = d.groupby("industry_id")[Y]
     d["change"] = g.diff()

@@ -56,7 +56,8 @@ def compute(source, out, scratch):
 
 def results(out):
     frames = {name: pd.read_parquet(out/(name+".parquet")) for name in
-              ("gold_field_watch", "gold_sector_scenarios", "gold_job_sources", "gold_job_months")}
+              ("gold_field_watch", "gold_sector_scenarios", "gold_job_sources", "gold_job_months",
+               "gold_industry_outlook")}
     watch = frames["gold_field_watch"]
     grid = frames["gold_sector_scenarios"]
     if watch.empty or watch.field_code.duplicated().any() or not watch.target_year.eq(2027).all():
@@ -73,6 +74,14 @@ def results(out):
         "outlook_employment_metrics": "economic/ml_forecast_metrics.csv",
     }.items():
         frames[table] = pd.read_csv(out/file)
+    sectors = frames["gold_industry_outlook"]
+    eligible = pd.read_csv(out/"economic/coverage.csv").query("included")
+    if set(watch.field_code) != set(education.FIELDS):
+        raise ValueError("Missing Education fields")
+    if (sectors.industry_id.duplicated().any() or not sectors.target_year.eq(2027).all()
+            or set(sectors.industry_id) != set(eligible.industry_id)):
+        raise ValueError("Economic coverage does not reconcile")
+    print(f"Đủ {len(watch)} lĩnh vực, {len(sectors)} ngành kinh tế, {len(grid)} kịch bản.")
     return frames
 
 
@@ -80,12 +89,15 @@ def publish_run(conn, frames, run_id, version, stamp):
     # Isolate from ml_runs so legacy dashboard queries cannot pick up a partial or unrelated run.
     tables = {}
     metadata = dict(run_id=run_id, mapping_version=version, created_at=stamp,
-                    analysis_mode="exploratory_2027")
+                    analysis_mode="exploratory_2027_v3")
     for name, frame in frames.items():
         data = frame.copy()
         # Pin nullable columns to prevent an all-null sample defining a VARCHAR metric.
         for c in data:
-            if c.endswith(("_pp","_pct")) or c in ("sectors","sector_count","reference_year"):
+            if c.endswith(("_pp","_pct")) or c in (
+                    "sectors","sector_count","reference_year","sample_jobs_2026",
+                    "job_year","admission_year","lag_years","jobs","quota","n_fields",
+                    "quota_denominator","jobs_denominator","target_year","economic_base_year"):
                 data[c] = pd.to_numeric(data[c], errors="raise").astype(float)
             if c in ("annual_source_flip","in_scope"):
                 data[c] = data[c].astype("boolean")

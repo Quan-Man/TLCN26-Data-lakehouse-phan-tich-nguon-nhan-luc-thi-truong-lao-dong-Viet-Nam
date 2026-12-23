@@ -15,7 +15,7 @@ def table(headers,rows):
             for row in rows)+'</tbody></table></div>')
 
 
-def render(folder,summary,grid,months):
+def render(folder,summary,grid,months,sectors):
     out = ["""<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Đối chiếu đào tạo và việc làm 2027</title>
@@ -42,7 +42,7 @@ label{display:inline-block;margin-right:14px;font-weight:600}select{font:inherit
 </style></head><body><main><header><small>DATA LAKEHOUSE · 2026 → 2027</small>
 <h1>Đào tạo và việc làm có cùng xu hướng?</h1>
 <p>Đối chiếu tốc độ thay đổi của chỉ tiêu tuyển sinh với số người có việc làm trong các ngành tham chiếu.</p>""",
-        f'<b>{len(summary)} lĩnh vực · {int(summary.valid_sectors.sum())} cặp tham chiếu có dữ liệu · {len(grid)} phép so sánh</b></header>',
+        f'<b>{len(summary)} lĩnh vực · {len(sectors)} ngành kinh tế · {int(summary.valid_sectors.sum())} cặp tham chiếu có dữ liệu · {len(grid)} phép so sánh</b></header>',
         '<section><h2>Độ ổn định của tín hiệu</h2><p>Thanh xanh lá biểu diễn độ lớn của thay đổi chỉ tiêu, thanh xanh xám biểu diễn sai số tuyệt đối năm 2026. Đơn vị là chỉ tiêu, cùng thang đo cho các nhóm.</p><div class="grid">']
     peak = max(1,summary.quota_change.abs().max(),summary.test_abs_error_2026.max())
     for r in summary.itertuples():
@@ -53,6 +53,12 @@ label{display:inline-block;margin-right:14px;font-weight:600}select{font:inherit
             out += [f'<div class="row"><span>{label}</span><div class="track"><div class="{css}" style="width:{abs(val)*100/peak:.3f}%"></div></div><b>{num(val,0,not css)}</b></div>']
         out += ['</div><p>'+escape(r.notes)+'</p></article>']
     out += ['</div><p class="note">Sai số của một năm giúp so sánh quy mô. Chưa thể suy ra xác suất thiếu hay thừa nhân lực. Tin đăng chỉ dùng để kiểm tra độ phủ của mẫu.</p></section>']
+    out += ['<section><h2>Toàn bộ ngành kinh tế đủ dữ liệu</h2>',
+            '<p>Đơn vị quy mô là nghìn người. Tăng trưởng tính từ 2026 đến 2027. RF là kịch bản Random Forest riêng.</p>',
+            table(['Ngành','Mốc 2026','2026','2027','Mô hình','Tăng (%)','RF (%)'],
+                  [[r.industry,r.base_2026,num(r.employment_2026_thousands,2),num(r.employment_2027_thousands,2),
+                    r.model_2027,num(r.employment_yoy_pct,2,True),num(r.rf_scenario_yoy_pct,2,True)]
+                   for r in sectors.itertuples()]),'</section>']
     if not grid.empty:
         out += ['<section><h2>Đổi mô hình để kiểm tra chiều chênh lệch</h2>',
                 '<p>Chênh lệch bằng tốc độ tăng chỉ tiêu trừ tốc độ tăng việc làm, tính bằng điểm phần trăm. Dấu dương cho biết chỉ tiêu biến động theo hướng cao hơn.</p>']
