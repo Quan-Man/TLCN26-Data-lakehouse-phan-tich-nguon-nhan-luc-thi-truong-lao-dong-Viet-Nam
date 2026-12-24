@@ -1,0 +1,13 @@
+[theme]
+primaryColor="#0D9488"
+backgroundColor="#F4F7FB"
+secondaryBackgroundColor="#FFFFFF"
+textColor="#122B43"
+[server]
+headless=true
+
+[runner]
+magicEnabled=false
+
+[browser]
+gatherUsageStats=false

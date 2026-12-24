@@ -66,14 +66,15 @@ tables:
     partition_by: []
     write_policy: merge
     publish_order: 32
-  # - name: dim_occupation
-  #   layer: gold
-  #   trino_schema: gold
-  #   delta_location: s3://gold/tables/dim_occupation
-  #   primary_key: [occupation_id]
-  #   partition_by: []
-  #   write_policy: merge
-  #   publish_order: 33
+  - name: dim_occupation
+    layer: gold
+    trino_schema: gold
+    delta_location: s3://gold/jobs/dim_occupation
+    primary_key:
+    - occupation_id
+    partition_by: []
+    write_policy: merge
+    publish_order: 33
   # - name: dim_industry
   #   layer: gold
   #   trino_schema: gold
@@ -162,6 +163,15 @@ tables:
     partition_by: [period_start]
     write_policy: replace_partitions
     publish_order: 45
+  - name: bridge_job_occupation
+    layer: gold
+    trino_schema: gold
+    delta_location: s3://gold/jobs/bridge_job_occupation
+    primary_key:
+    - job_fact_key
+    partition_by: []
+    write_policy: merge
+    publish_order: 46
   - name: agg_labor_demand
     layer: gold
     trino_schema: gold

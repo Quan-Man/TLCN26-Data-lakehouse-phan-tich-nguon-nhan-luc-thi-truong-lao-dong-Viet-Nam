@@ -7,6 +7,7 @@ from jobs.silver.clean_admissions import spark_session
 
 GOLD = os.getenv('EDUCATION_GOLD_PREFIX', 's3a://gold/education').rstrip('/')
 SILVER = os.getenv('EDUCATION_SILVER_PREFIX', 's3a://silver/education').rstrip('/')
+SHARED_DATE = os.getenv('GOLD_DATE_PATH', 's3a://gold/shared/dim_date')
 SHARED_LOCATION = os.getenv('GOLD_LOCATION_PATH', 's3a://gold/shared/dim_location')
 
 
@@ -15,7 +16,8 @@ def main():
     failures = []
     try:
         dims = {n: spark.read.format('delta').load(f'{GOLD}/{n}') for n in
-                ('dim_university', 'dim_major', 'dim_program', 'dim_date')}
+                ('dim_university', 'dim_major', 'dim_program')}
+        dims['dim_date'] = spark.read.format('delta').load(SHARED_DATE)
         dims['dim_location'] = spark.read.format('delta').load(SHARED_LOCATION)
         fact = spark.read.format('delta').load(f'{GOLD}/fact_admission')
         silver_fact = spark.read.format('delta').load(f'{SILVER}/admissions')
@@ -44,7 +46,7 @@ def main():
             missing = (fact.filter(F.col(fk).isNotNull())
                        .join(dims[dim].select(fk).distinct(), fk, 'left_anti'))
             check(f'FK {fk} -> {dim}', missing.limit(1).count() == 0)
-        for fk in ('university_key', 'major_key', 'program_key', 'location_key'):
+        for fk in ('university_key', 'major_key', 'program_key', 'location_key', 'date_key'):
             check(f'Fact {fk} non-null', fact.filter(F.col(fk).isNull()).limit(1).count() == 0)
         check('Fact admission_id unique', fact.groupBy('admission_id').count().filter('count > 1').limit(1).count() == 0)
         check('Shared members have NULL quota', fact.filter(F.col('quota_group_id').isNotNull() & F.col('quota').isNotNull()).limit(1).count() == 0)

@@ -28,6 +28,13 @@ with DAG(
     build_job_silver = BashOperator(
         task_id="build_job_silver",
         pool="jobs_etl_serial",
+        env={
+            "JOBS_NORMALIZED_CACHE_FILE": "/opt/airflow/data/kaggle/output/skill_normalized_cache.sqlite",
+            "JOBS_SKILL_INCREMENTAL_CACHE_FILE": "/opt/airflow/data/kaggle/output/skill_incremental_cache.sqlite",
+            "JOBS_NER_BATCH_SIZE": "2",
+            "JOBS_NER_CPU_THREADS": "2",
+        },
+        append_env=True,
         bash_command=(
             "cd /opt/airflow && "
             "python /opt/airflow/jobs/silver/"

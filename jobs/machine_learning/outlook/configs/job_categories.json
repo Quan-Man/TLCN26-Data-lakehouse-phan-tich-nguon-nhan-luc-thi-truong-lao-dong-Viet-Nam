@@ -1,0 +1,102 @@
+[
+  {
+    "source_name": "CareerViet",
+    "category_name": "Business Analyst",
+    "field_code": null
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Bán lẻ - Bán sỉ",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Dịch vụ khách hàng",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Kế toán - Kiểm toán",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Ngân hàng",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Nhân sự",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Quản lý - Điều hành",
+    "field_code": null
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Sản xuất - Vận hành sản xuất",
+    "field_code": "ENG"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Thực phẩm - Đồ uống",
+    "field_code": null
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Tài chính - Đầu tư",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "CareerViet",
+    "category_name": "Xây dựng",
+    "field_code": "ENG"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Biên - Phiên dịch",
+    "field_code": "SOC"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Cơ khí - Chế tạo",
+    "field_code": "ENG"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "IT",
+    "field_code": "IT"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Kiến trúc - Thiết kế nội thất",
+    "field_code": null
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Luật - Pháp lý",
+    "field_code": "SOC"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Môi trường - Xử lý chất thải",
+    "field_code": null
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Quản trị kinh doanh",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Thương mại điện tử",
+    "field_code": "ECO"
+  },
+  {
+    "source_name": "timviec365",
+    "category_name": "Điện - Điện tử",
+    "field_code": "ENG"
+  }
+]

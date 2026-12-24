@@ -45,6 +45,12 @@ with DAG(
     build_fact_job = BashOperator(
         task_id="build_fact_job_posting",
         pool="jobs_etl_serial",
+        env={
+            "JOBS_OCCUPATION_ENABLED": "1",
+            "JOBS_OCCUPATION_INCREMENTAL": "1",
+            "JOBS_OCCUPATION_RELEASE_DIR": "/opt/airflow/data/kaggle/occupation_v4",
+        },
+        append_env=True,
         bash_command=("cd /opt/airflow && "
                       "python -m jobs.gold.run_jobs_gold_checked"),
     )

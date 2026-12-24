@@ -1,0 +1,95 @@
+{
+  "IT": [
+    "lập trình",
+    "developer",
+    "software engineer",
+    "data engineer",
+    "data scientist",
+    "data analyst",
+    "data analytics",
+    "quản trị mạng",
+    "quản trị hệ thống",
+    "it support",
+    "kỹ thuật máy tính",
+    "an ninh mạng",
+    "công nghệ thông tin",
+    "web scraping",
+    "kiểm thử phần mềm",
+    "kỹ sư phần mềm",
+    "cơ sở dữ liệu",
+    "devops",
+    "phân tích nghiệp vụ phần mềm",
+    "system analyst"
+  ],
+  "ECO": [
+    "kinh doanh",
+    "kế toán",
+    "kiểm toán",
+    "bán hàng",
+    "nhân sự",
+    "tài chính",
+    "tín dụng",
+    "marketing",
+    "chăm sóc khách hàng",
+    "tuyển dụng",
+    "accountant",
+    "business development",
+    "sales",
+    "human resources",
+    "quan hệ khách hàng",
+    "giao dịch viên",
+    "store manager",
+    "tư vấn tuyển sinh",
+    "trưởng nhóm tuyển sinh"
+  ],
+  "ENG": [
+    "cơ khí",
+    "kỹ sư xây dựng",
+    "kỹ sư điện",
+    "thi công",
+    "điện tử",
+    "kỹ thuật điện",
+    "kỹ thuật xây dựng",
+    "thợ điện",
+    "kiến trúc sư",
+    "kỹ sư kết cấu",
+    "công nghệ thực phẩm",
+    "tự động hóa",
+    "quản lý sản xuất",
+    "điện lạnh",
+    "kỹ sư cơ điện"
+  ],
+  "SOC": [
+    "phiên dịch",
+    "biên dịch",
+    "pháp chế",
+    "pháp lý",
+    "luật sư",
+    "translator",
+    "interpreter"
+  ],
+  "ART": [
+    "thiết kế đồ họa",
+    "graphic designer",
+    "thiết kế nội thất",
+    "interior designer"
+  ],
+  "AGR": [
+    "kỹ sư nông nghiệp",
+    "kỹ sư trồng trọt",
+    "kỹ sư chăn nuôi",
+    "kỹ sư môi trường",
+    "xử lý nước thải"
+  ],
+  "EDU": [
+    "giáo viên",
+    "giảng viên",
+    "teacher",
+    "trợ giảng"
+  ],
+  "MED": [
+    "điều dưỡng",
+    "bác sĩ",
+    "y tá"
+  ]
+}

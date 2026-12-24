@@ -1,0 +1,1628 @@
+[
+  {
+    "group_code": "AGR",
+    "major_name": "Bảo vệ thực vật",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Bệnh học thủy sản",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Chăn nuôi",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Công nghệ nông nghiệp số",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Công nghệ rau hoa quả và cảnh quan",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Dinh dưỡng và khoa học thực phẩm",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Hóa dược",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Khoa học cây trồng",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Khoa học đất",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Khuyến nông",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Kinh doanh nông nghiệp",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Kinh doanh nông nghiệp số",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Kinh tế nông nghiệp",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Kinh tế tài nguyên thiên nhiên",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Nuôi trồng thuỷ sản",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Nông học",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Phát triển nông thôn",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Quản lý thủy sản",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Quản lý tài nguyên và môi trường",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Quản lý đất đai",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Thú y",
+    "field_code": "AGR",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "AGR",
+    "major_name": "Điều dưỡng",
+    "field_code": "MED",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "ART",
+    "major_name": "Nghệ thuật học",
+    "field_code": "ART",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ART",
+    "major_name": "Thiết kế thời trang",
+    "field_code": "ART",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ART",
+    "major_name": "Thiết kế đồ họa",
+    "field_code": "ART",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ART",
+    "major_name": "Âm nhạc",
+    "field_code": "ART",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Bảo hiểm",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Chuyên ngành Kinh tế Tuần hoàn",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Công nghệ tài chính",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Du lịch",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Du lịch và Khách sạn",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Huấn luyện thể thao",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Hệ thống thông tin quản lý",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Khai thác vận tải",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Khoa học dữ liệu và phân tích kinh doanh",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Khoa học quản lý",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kinh doanh quốc tế",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kinh doanh thương mại",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kinh tế vận tải",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kiểm toán",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kế toán",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kế toán và Quản trị Tài chính",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Kỹ thuật nữ công",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Logistics và Tài chính Thương mại",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Luật",
+    "field_code": "SOC",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Luật dân sự và tố tụng dân sự",
+    "field_code": "SOC",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Luật hiến pháp và luật hành chính",
+    "field_code": "SOC",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Luật kinh tế",
+    "field_code": "SOC",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Marketing",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Nhóm ngành Logistics và Hệ thống Công nghiệp",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản lý Nhà hàng và Khách sạn",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản lý công",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản lý phát triển đô thị và bất động sản",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản lý và vận hành hạ tầng",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản trị dịch vụ du lịch và lữ hành",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản trị khách sạn",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản trị kinh doanh",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản trị nhà hàng và dịch vụ ăn uống",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản trị nhân lực",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Quản trị văn phòng",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Thương mại điện tử",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ECO",
+    "major_name": "Tài chính - Ngân hàng",
+    "field_code": "ECO",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Công nghệ giáo dục",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục Chính trị",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục Công dân",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục Mầm non",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục Quốc phòng",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục Thể chất",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục Tiểu học",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Giáo dục học",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Quản lý giáo dục",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Quản trị chất lượng giáo dục",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "SP Âm nhạc",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Hoá học",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Khoa học tự nhiên",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Lịch sử",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Lịch sử - Địa lý",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Ngữ Văn",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Sinh học",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Tin học",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Tiếng Anh",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Tiếng Pháp",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Toán học",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Vật lý",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm công nghệ",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm kỹ thuật công nghiệp (Chuyên sâu Kỹ thuật cơ khí)",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "EDU",
+    "major_name": "Sư phạm Địa lý",
+    "field_code": "EDU",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "(Song ngành) Tàu thủy - Hàng không",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Bảo dưỡng Công nghiệp",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "CN kỹ thuật xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Chuyên ngành Kỹ thuật Robot",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ Kỹ thuật Vật liệu Xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ Kỹ thuật công trình xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ chế biến lâm sản",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ chế biến thủy sản",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ chế tạo máy",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ dệt - may",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật cơ khí",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật cơ điện tử",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật giao thông",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật hoá học",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật hạt nhân",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật in",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật môi trường",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật nhiệt",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật ô tô",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật điều khiển và tự động hoá",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật điện - điện tử",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ kỹ thuật điện tử",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ may",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ quan trắc và giám sát tài nguyên môi trường",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ sau thu hoạch",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ thực phẩm",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ vật liệu",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Công nghệ vật liệu dệt may",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Cơ Kỹ thuật",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Dầu khí - Địa chất",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Hệ thống giao thông thông minh",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Hệ thống kỹ thuật công trình xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Khoa học môi trường",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Khoa học thông tin địa không gian",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Khoa học và công nghệ thực phẩm",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kinh tế công nghiệp",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kinh tế xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kiến trúc",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kiến trúc nội thất",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ nghệ gỗ và nội thất",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Bán dẫn",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Chế tạo máy và Công nghiệp",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Dầu khí",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Hóa học",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Hạt nhân",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật In",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Thiết kế vi mạch",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Trắc địa - Bản đồ",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật an toàn giao thông",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật công nghiệp",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật cơ khí",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật cơ khí động lực",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật cơ sở hạ tầng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật cấp thoát nước",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật hàng không",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật hệ thống công nghiệp",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật không gian",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật môi trường",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật nhiệt",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật robot",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật robot và trí tuệ nhân tạo",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật thực phẩm",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật tài nguyên nước",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật vật liệu",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật xây dựng công trình giao thông",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật xây dựng công trình thủy",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật y sinh",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật ô tô",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật Đường sắt",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật điều khiển và tự động hóa",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật điện",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật điện tử - viễn thông",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Kỹ thuật địa chất",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Logistics và Tài chính Thương mại",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Logistics và quản lý chuỗi cung ứng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Môi trường- sức khỏe và an toàn",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Nhóm ngành Hoá - Thực phẩm - Sinh học",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Nhóm ngành Xây dựng và Quản lý Dự án Xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Nhóm ngành Điện - Điện tử - Viễn Thông - Tự động hoá - Thiết kế Vi mạch",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Nhóm ngành: Kỹ thuật Môi trường - Quản lý Tài nguyên & Môi trường",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Năng lượng tái tạo",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Quy hoạch vùng và đô thị",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Quản lý công nghiệp",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Quản lý xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Quản lý Đô thị",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Quản lý đô thị và công trình",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Robot và trí tuệ nhân tạo",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Sinh dược học",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Sinh học",
+    "field_code": "SCI",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Sinh học ứng dụng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Thiết kế Vi mạch",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Truyền thông số và Kỹ thuật đa phương tiện",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Vật lý kỹ thuật",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Vật lý y khoa",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Đô thị học",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Đảm bảo chất lượng và an toàn thực phẩm",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "ENG",
+    "major_name": "Địa Kỹ thuật Xây dựng",
+    "field_code": "ENG",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "An toàn thông tin",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Công nghệ Kỹ thuật máy tính",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Công nghệ thông tin",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Hệ thống nhúng và IoT",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Hệ thống thông tin",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Khoa học dữ liệu",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Khoa học máy tính",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Khoa học máy tính và thông tin",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Kỹ thuật Máy tính",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Kỹ thuật dữ liệu",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Kỹ thuật phần mềm",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Kỹ thuật điện tử và tin học",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Mạng máy tính và truyền thông dữ liệu",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Thống kê",
+    "field_code": "SCI",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Toán học",
+    "field_code": "SCI",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Toán ứng dụng",
+    "field_code": "SCI",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Trí tuệ nhân tạo",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "IT",
+    "major_name": "Trí tuệ nhân tạo và khoa học dữ liệu",
+    "field_code": "IT",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "MED",
+    "major_name": "Dinh dưỡng",
+    "field_code": "MED",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Công nghệ Sinh học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Công nghệ Vật lý điện từ và tin học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Công nghệ bán dẫn",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Hoá học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Hải dương học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Khoa học dữ liệu và thống kê",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Khoa học tính toán",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Khoa học vật liệu",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Khí tượng và khí hậu học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Kỹ thuật sinh học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Nhóm ngành Địa chất học- Kinh tế đất đai",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Sinh dược học",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Toán tin",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Tài nguyên và môi trường nước",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Vật lý học",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SCI",
+    "major_name": "Địa lý tự nhiên",
+    "field_code": "SCI",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Báo chí",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Chính trị học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Công nghệ truyền thông",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Công tác xã hội",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Hàn Quốc học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Hán Nôm",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Kinh doanh thương mại Hàn Quốc",
+    "field_code": "ECO",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Kinh tế",
+    "field_code": "ECO",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Kinh tế phát triển",
+    "field_code": "ECO",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Kinh tế quốc tế",
+    "field_code": "ECO",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Kinh tế số",
+    "field_code": "ECO",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Kinh tế đầu tư",
+    "field_code": "ECO",
+    "rule": "PROPOSED"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Lý luận - lịch sử và phê bình điện ảnh - truyền hình",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Lưu trữ học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Lịch sử",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Mỹ thuật",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Anh",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Hàn Quốc",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Italia",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Nga",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Nhật",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Pháp",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Trung Quốc",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Tây Ban Nha",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Ngôn ngữ Đức",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Nhân học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Nhật Bản học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quan hệ công chúng",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quan hệ quốc tế",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quản lí kinh tế",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quản lý nhà nước",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quản lý thông tin",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quản lý văn hoá",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Quốc tế học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Thông tin - thư viện",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Thống kê kinh tế",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Toán kinh tế",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Triết học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Truyền thông đa phương tiện",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Tâm lý học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Tâm lý học giáo dục",
+    "field_code": null,
+    "rule": "REVIEW"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Tôn giáo học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Việt Nam học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Văn hoá học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Văn học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Xã hội học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Điện ảnh và nghệ thuật đại chúng",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Đông Nam Á học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Đông phương học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  },
+  {
+    "group_code": "SOC",
+    "major_name": "Địa lý học",
+    "field_code": "SOC",
+    "rule": "SOURCE"
+  }
+]

@@ -1,0 +1,41 @@
+{
+  "version": "occupation-v4-trial",
+  "schema_version": 1,
+  "created_at": "2026-12-23T02:32:53.130834+00:00",
+  "normalization_method": "Rule-based + Alias Matching + SBERT + Weighted Skill Matching + Review",
+  "total_jobs": 17430,
+  "catalog_occupations": 228,
+  "reference_aliases": 758,
+  "used_occupations": 211,
+  "proposed_jobs": 10046,
+  "unresolved_jobs": 6936,
+  "hold_review_jobs": 448,
+  "remapped_jobs": 0,
+  "newly_mapped_jobs": 930,
+  "correction_records": 930,
+  "proposed_coverage_pct": 57.64,
+  "structural_dq_status": "PASSED",
+  "semantic_validation_status": "PARTIAL_REVIEW",
+  "files": {
+    "occupation_catalog.csv": {
+      "sha256": "bd813208a8acf4f3e9778cffe9ac883927b6b91149bd9153cda65d6a75d7b1c5",
+      "size_bytes": 24153
+    },
+    "occupation_reference.csv": {
+      "sha256": "45096c2869074777ed1ed3eb1692eb44cd03a04071e03b7470d30cf1994ed8c2",
+      "size_bytes": 99673
+    },
+    "job_occupations.parquet": {
+      "sha256": "af8a4d8ded8f78a18e1aea109246784e96ee91cf442b21e43b05c23bc301799b",
+      "size_bytes": 1659131
+    },
+    "occupation_pending_review.parquet": {
+      "sha256": "2dbb6604f8e0abf33e85e94d548d7c7f7980ce1dc1e67da19db8c7e0bdab1f96",
+      "size_bytes": 684275
+    },
+    "occupation_corrections.csv": {
+      "sha256": "4da6c81475ff3dfa04d733045049a40d04f21929a64827dc6f1851b5b47bd0b0",
+      "size_bytes": 280854
+    }
+  }
+}

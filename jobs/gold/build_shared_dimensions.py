@@ -286,7 +286,7 @@ def validate_dimension(rows: list[dict[str, Any]], spec: DimensionSpec) -> None:
 
 def reconcile_dimension(source: Iterable[Mapping[str, Any]],
                         previous: list[dict[str, Any]], spec: DimensionSpec,
-                        as_of: date) -> list[dict[str, Any]]:
+                        as_of: date, *, allow_same_day_skill_correction: bool = False) -> list[dict[str, Any]]:
     """Pure, deterministic SCD2 reconciliation, also callable without Spark."""
     if spec.name == 'location':
         return reconcile_locations(source, previous, spec)
@@ -336,8 +336,21 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
             if token in versions:
                 old = versions[token]
                 if not same_attributes(old, row, spec):
-                    raise ValueError(f'{identifier}: attributes changed at the same '
-                                     'valid_from; supply a later effective date')
+                    # Only observed skill snapshots may correct the current
+                    # version within the same calendar day. Preserve its key.
+                    if (allow_same_day_skill_correction and spec.name == 'skill'
+                            and basis == 'OBSERVED' and start == as_of
+                            and old['is_current']
+                            and old['effective_date_basis'] == 'OBSERVED'
+                            and row['valid_to'] in (None, old['valid_to'])
+                            and row['_source_current'] in (None, True)):
+                        changed = [c for c in spec.attributes if old.get(c) != row.get(c)]
+                        LOG.info('Same-day skill correction: %s; attributes=%s',
+                                 identifier, changed)
+                        old.update({c: row[c] for c in spec.attributes})
+                    else:
+                        raise ValueError(f'{identifier}: attributes changed at the same '
+                                         'valid_from; supply a later effective date')
                 if row['valid_to'] not in (None, old['valid_to']):
                     raise ValueError(f'{identifier}: rewriting existing valid_to is not allowed')
                 if row['_source_current'] not in (None, old['is_current']):
@@ -374,7 +387,8 @@ def reconcile_skill_snapshot(source, previous, spec, as_of):
     if not source:
         raise ValueError('Empty skill catalog: refusing mass retirement')
     ids = {r[spec.id_column] for r in source}
-    rows = reconcile_dimension(source, previous, spec, as_of)
+    rows = reconcile_dimension(source, previous, spec, as_of,
+                               allow_same_day_skill_correction=True)
     kept = []
     for row in rows:
         if row[spec.id_column] not in ids | {UNKNOWN_ID} and row['is_current']:

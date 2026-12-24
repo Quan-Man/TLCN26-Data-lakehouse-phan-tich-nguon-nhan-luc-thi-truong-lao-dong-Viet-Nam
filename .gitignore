@@ -63,3 +63,8 @@ postgres-data/
 data/kaggle/input/winners.jsonl
 data/kaggle/output/ner_cache.sqlite
 data/kaggle/output/ner_cache_segmented.sqlite
+data/kaggle/output/skill_normalized_cache.sqlite
+data/kaggle/output/skill_incremental_cache.sqlite
+/data/kaggle/output/*.sqlite-wal
+/data/kaggle/output/*.sqlite-shm
+/data/kaggle/output/*.sqlite-journal

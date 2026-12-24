@@ -22,10 +22,19 @@ def main():
         ['jobs.gold.build_job_bridges'],
         ['jobs.dq.check_job_skill_gold'],
     ]
+    # Occupation remains opt-in; use incremental mode for evolving snapshots.
+    if os.getenv('JOBS_OCCUPATION_ENABLED', '0') == '1':
+        mode = ['--incremental'] if os.getenv('JOBS_OCCUPATION_INCREMENTAL','0') == '1' else []
+        steps.extend([
+            ['jobs.gold.build_job_occupations', *mode],
+            ['jobs.dq.check_job_occupation_gold', *mode],
+        ])
     for step in steps:
         if read_pointer(client,bucket,prefix)['snapshot'] != expected:
             raise RuntimeError('Silver changed during Gold')
         subprocess.run([sys.executable,'-m',*step], cwd=ROOT, check=True)
+    if read_pointer(client,bucket,prefix)['snapshot'] != expected:
+        raise RuntimeError('Silver changed during Gold')
     print('Gold acknowledged rows:', acknowledge(client,bucket,prefix,expected,clean_jobs))
 
 if __name__ == '__main__': main()

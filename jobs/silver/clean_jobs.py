@@ -341,6 +341,59 @@ def validate_skill_span(text, span, min_confidence):
         return None, 'MALFORMED_SPAN'
 
 
+class SkillRecovery:
+    """Recover only phrases containing the exact validated NER offsets."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.digest = file_hash(self.path)
+        self.rules = {}
+        self.unmatched_policy = {}
+        self.counts = Counter()
+        self.audit = []
+        for row in read_csv(path, ['skill_type','fragment','phrase','canonical_name']):
+            label, fragment, phrase, name = (row[k] for k in ('skill_type','fragment','phrase','canonical_name'))
+            key = (label, self.key(fragment))
+            if label not in {'HARD_SKILL','SOFT_SKILL'} or not valid_skill_name(name) or not fragment.strip() or not phrase.strip():
+                raise ValueError('Invalid recovery rule')
+            pattern = re.compile(r'(?<!\w)' + r'[ \t]+'.join(re.escape(w) for w in phrase.split()) + r'(?!\w)', re.I)
+            policy = row.get('unmatched_policy') or 'QUARANTINE'
+            if policy not in {'QUARANTINE', 'KEEP_REVIEW'}:
+                raise ValueError('Invalid recovery unmatched policy')
+            if key in self.unmatched_policy and self.unmatched_policy[key] != policy:
+                raise ValueError('Conflicting recovery unmatched policy')
+            self.unmatched_policy[key] = policy
+            self.rules.setdefault(key, []).append((pattern, name))
+
+    @staticmethod
+    def key(name):
+        return normalize_whitespace(unicodedata.normalize('NFC', name)).casefold()
+
+    def resolve(self, job_id, text, span, name):
+        rules = self.rules.get((span['label'], self.key(name)))
+        if not rules:
+            return None, False
+        a, b = span['start'], span['end']
+        lo, hi = max(0, a-100), min(len(text), b+100)
+        matches = {}
+        for pattern, canonical in rules:
+            for m in pattern.finditer(text, lo, hi):
+                if m.start() <= a < b <= m.end():
+                    matches.setdefault((m.start(), m.end()), set()).add(canonical)
+        # Prefer a containing phrase, never choose between overlapping
+        # but non-containing phrases merely by length.
+        maximal = {k: v for k, v in matches.items() if not any(
+            other != k and other[0] <= k[0] and k[1] <= other[1]
+            for other in matches)}
+        recovered = sorted(next(iter(maximal.values()))) if len(maximal) == 1 else []
+        status = 'RECOVERED' if recovered else 'NEEDS_REVIEW'
+        self.counts[status] += 1
+        self.audit.append(dict(job_id=job_id, skill_type=span['label'], extracted_skill_name=name,
+            recovered_name=recovered[0] if len(recovered) == 1 else None, recovered_names=recovered, status=status, start=a, end=b,
+            source_text_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest(),
+            raw_skill_text=text[lo:hi]))
+        return recovered, bool(recovered) or self.unmatched_policy[(span['label'], self.key(name))] == 'QUARANTINE'
+
+
 class NLPSkillExtractor:
     """NER extraction followed by dynamic SBERT normalization."""
     def __init__(self, checkpoint):
@@ -354,6 +407,7 @@ class NLPSkillExtractor:
         if self.cache_size < 1:
             raise ValueError('JOBS_NER_CACHE_SIZE must be positive')
         self.rejected_skills = []
+        self.recovery = None
         self.min_confidence = float(os.getenv("JOBS_NER_MIN_CONFIDENCE", "0.75"))
         if not 0 <= self.min_confidence <= 1:
             raise ValueError("Invalid NER threshold")
@@ -420,24 +474,238 @@ class NLPSkillExtractor:
                         span_repr=repr(span), source_text_sha256=hashlib.sha256(text.encode('utf-8')).hexdigest()))
                     continue
                 label = span['label']
-                normalized = unicodedata.normalize('NFC', name.casefold())
-                sid = canonical_hash(['ner-skill-v1', label, normalized])
-                self.skills[sid] = dict(skill_id=sid, skill_name=normalized, skill_type=label)
-                a, b = span['start'], span['end']
-                score = float(span['score'])
-                if not 0 <= score <= 1:
-                    raise RuntimeError('Invalid NER confidence')
-                row = dict(job_id=job_id, skill_id=sid,
-                           skill_name=normalized, skill_type=label,
-                           extracted_skill_name=name, similarity_score=1.0,
-                           raw_skill_text=text[max(0,a-100):min(len(text),b+100)],
-                           confidence_score=score)
-                if sid not in selected or score > selected[sid]['confidence_score']:
-                    selected[sid] = row
+                recovered, targeted = self.recovery.resolve(job_id, text, span, name) if self.recovery else (None, False)
+                if targeted and not recovered:
+                    continue  # Preserve uncertain evidence in recovery audit, not analytical facts.
+                for target in (recovered or [name]):
+                    normalized = unicodedata.normalize('NFC', target.casefold())
+                    sid = canonical_hash(['ner-skill-v1', label, normalized])
+                    self.skills[sid] = dict(skill_id=sid, skill_name=normalized, skill_type=label)
+                    a, b = span['start'], span['end']
+                    score = float(span['score'])
+                    if not 0 <= score <= 1:
+                        raise RuntimeError('Invalid NER confidence')
+                    row = dict(job_id=job_id, skill_id=sid,
+                               skill_name=normalized, skill_type=label,
+                               extracted_skill_name=name, similarity_score=1.0,
+                               raw_skill_text=text[max(0,a-100):min(len(text),b+100)],
+                               confidence_score=score)
+                    if recovered:
+                        row['_recovered_name'] = target
+                    if sid not in selected or (bool(row.get('_recovered_name')), score) > (bool(selected[sid].get('_recovered_name')), selected[sid]['confidence_score']):
+                        selected[sid] = row
         return [selected[sid] for sid in sorted(selected)]
 
 
-def normalize_skills_sbert(entries, extractor, previous_dir):
+
+class NormalizedCacheExtractor(NLPSkillExtractor):
+    def __init__(self, path):
+        import sqlite3
+        super().__init__("normalized-cache-v4")
+        self.path = Path(path).resolve()
+        self.digest = file_hash(self.path)
+        self.db = sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)
+        if self.db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ValueError("Normalized SQLite integrity failure")
+        self.metadata = json.loads(self.db.execute("SELECT value FROM metadata").fetchone()[0])
+        meta = self.metadata
+        if meta.get("cache_version") != "skill-normalized-v4-trial" or meta.get("schema_version") != 1:
+            raise ValueError("Unsupported normalized cache version")
+        source = meta["source_ner_metadata"]
+        expected = {"ner_sha256": file_hash(ROOT/"jobs/nlp/ner.py"),
+                    "normalization_sha256": file_hash(ROOT/"jobs/common/normalization.py"),
+                    "confidence": self.min_confidence,
+                    "aggregation": os.getenv("JOBS_NER_AGGREGATION", "first")}
+        if any(source.get(k) != v for k,v in expected.items()):
+            raise ValueError("Normalized cache source configuration mismatch")
+        if self.db.execute("SELECT count(*) FROM predictions").fetchone()[0] != meta["total_texts"]:
+            raise ValueError("Normalized cache text count mismatch")
+        self.ner = self
+        self.methods = Counter()
+        self.display_names = {}
+        total = 0
+        for text, payload in self.db.execute("SELECT text, spans FROM predictions"):
+            for span in json.loads(payload):
+                name = span["normalized_skill_name"]
+                key = (span["label"], unicodedata.normalize("NFC", name.casefold()))
+                self.display_names[key] = min(name, self.display_names.get(key, name))
+                total += 1
+        if total != meta["accepted_spans"]:
+            raise ValueError("Normalized cache span count mismatch")
+
+    def enable_incremental(self, path, mapping_dir):
+        import sqlite3
+        self.incremental_path = Path(path).resolve()
+        if self.incremental_path == self.path:
+            raise ValueError("Incremental cache must differ from V4 cache")
+        self.incremental_path.parent.mkdir(parents=True, exist_ok=True)
+        self.incremental_db = sqlite3.connect(self.incremental_path, timeout=30)
+        self.incremental_db.execute("CREATE TABLE IF NOT EXISTS cache (signature TEXT, text TEXT, spans TEXT, PRIMARY KEY(signature,text))")
+        self.incremental_db.commit()
+        self.incremental_recovery = SkillRecovery(mapping_dir / 'skill_recovery_rules.csv')
+        self.incremental_mapping = HybridSkillMapping(mapping_dir / 'pipeline_skill_mapping_updated.csv')
+        self.incremental_model = None
+        self.incremental_checkpoint = resolve_ner_checkpoint()
+        model_hash = file_hash(Path(self.incremental_checkpoint) / 'model.safetensors')
+        if model_hash != self.metadata['source_ner_metadata']['model_sha256']:
+            raise ValueError('Incremental NER model differs from V4 model')
+        self.incremental_signature = canonical_hash([self.digest, model_hash,
+            self.incremental_recovery.digest, self.incremental_mapping.digest,
+            file_hash(Path(__file__)), self.min_confidence,
+            os.getenv('JOBS_NER_AGGREGATION','first')])
+        self.surface_names = {}
+        for text, payload in self.db.execute('SELECT text, spans FROM predictions'):
+            for span in json.loads(payload):
+                key = (span['label'], SkillRecovery.key(span['text']))
+                self.surface_names.setdefault(key,set()).add(span['normalized_skill_name'])
+        self.incremental_counts = Counter()
+
+    def _normalize_new(self, text, spans):
+        accepted = []
+        for span in spans:
+            raw, issue = validate_skill_span(text, span, self.min_confidence)
+            if issue:
+                self.incremental_counts['REJECTED'] += 1
+                continue
+            label = span['label']
+            recovered, targeted = self.incremental_recovery.resolve('TEXT_CACHE', text, span, raw)
+            key = (label, SkillRecovery.key(raw))
+            names = self.surface_names.get(key, set())
+            rules = self.incremental_mapping.groups.get(key, [])
+            if recovered:
+                candidates = recovered
+            elif key in self.incremental_recovery.rules or targeted:
+                candidates = []
+            elif len(names) == 1 and not any(r['quality_status'] != 'TRIAL_ACCEPTED' for r in rules):
+                candidates = list(names)
+            else:
+                candidates = []
+            resolved = []
+            for name in candidates:
+                canonical = self.display_names.get((label, unicodedata.normalize('NFC', name.casefold())))
+                if canonical:
+                    resolved.append(dict(span, normalized_skill_name=canonical,
+                        normalization_method='INCREMENTAL_CONTEXT' if recovered else 'INCREMENTAL_EXACT_V4',
+                        quality_status='TRIAL_ACCEPTED'))
+            if not resolved:
+                self.incremental_counts['NEEDS_REVIEW'] += 1
+                accepted.append(dict(span, quality_status='NEEDS_REVIEW'))
+            else:
+                accepted.extend(resolved)
+        return accepted
+
+    def predict_batch(self, texts):
+        result = {}
+        missing = []
+        for text in dict.fromkeys(texts):
+            row = self.db.execute("SELECT spans FROM predictions WHERE text=?", (text,)).fetchone()
+            if row is not None:
+                result[text] = json.loads(row[0])
+                continue
+            if not hasattr(self, 'incremental_db'):
+                raise RuntimeError("Missing normalized cache text: " + hashlib.sha256(text.encode("utf-8")).hexdigest())
+            row = self.incremental_db.execute('SELECT spans FROM cache WHERE signature=? AND text=?', (self.incremental_signature,text)).fetchone()
+            if row is None:
+                missing.append(text)
+            else:
+                result[text] = json.loads(row[0])
+                self.incremental_counts['CACHE_HIT'] += 1
+        if missing:
+            if self.incremental_model is None:
+                from jobs.nlp.ner import SkillNER
+                self.incremental_model = SkillNER(self.incremental_checkpoint)
+            predictions = self.incremental_model.predict_batch(missing)
+            if len(predictions) != len(missing):
+                raise RuntimeError('Incremental NER output count mismatch')
+            with self.incremental_db:
+                for text, spans in zip(missing,predictions):
+                    result[text] = self._normalize_new(text,spans)
+                    self.incremental_db.execute('INSERT INTO cache VALUES (?,?,?)', (self.incremental_signature,text,json.dumps(result[text],ensure_ascii=False)))
+                    self.incremental_counts['NEW_TEXT'] += 1
+        return [result[t] for t in texts]
+
+    def predict(self, text):
+        return self.predict_batch([text])[0]
+
+    def extract(self, job_id, texts):
+        selected = {}
+        for text in texts:
+            if not text:
+                continue
+            spans = self.prefetched[text] if text in self.prefetched else self.predict(text)
+            self.cache_hits += 1
+            for span in spans:
+                if span.get("quality_status") == "NEEDS_REVIEW" and hasattr(self, "incremental_db"):
+                    self.rejected_skills.append(dict(job_id=job_id, reason="INCREMENTAL_NEEDS_REVIEW", span_repr=repr(span), source_text_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest()))
+                    continue
+                raw, issue = validate_skill_span(text, span, self.min_confidence)
+                name = span["normalized_skill_name"]
+                if issue or not valid_skill_name(name) or span["quality_status"] != "TRIAL_ACCEPTED":
+                    raise RuntimeError("Invalid normalized cache span: " + str(issue))
+                label = span["label"]
+                name = self.display_names[(label, unicodedata.normalize("NFC", name.casefold()))]
+                sid = canonical_hash(["ner-skill-v1", label, unicodedata.normalize("NFC", name.casefold())])
+                a,b = span["start"],span["end"]
+                row = dict(job_id=job_id, skill_id=sid, skill_name=name, skill_type=label,
+                           extracted_skill_name=raw, raw_skill_text=text[max(0,a-100):b+100],
+                           confidence_score=float(span["score"]), similarity_score=1.0)
+                self.methods[span["normalization_method"]] += 1
+                self.skills[sid] = dict(skill_id=sid, skill_name=name, skill_type=label)
+                if sid not in selected or row["confidence_score"] > selected[sid]["confidence_score"]:
+                    selected[sid] = row
+        return [selected[k] for k in sorted(selected)]
+
+
+class HybridSkillMapping:
+    """Conservative trial: exact surface lookup; never infer missing context."""
+    def __init__(self, path):
+        self.path = Path(path)
+        self.digest = file_hash(self.path)
+        self.counts = Counter()
+        self.audit = []
+        self.groups = {}
+        self.display = {}
+        self.recovery_names = {}
+        for r in read_csv(self.path, ['skill_type','skill_text_recovered','previous_skill_name','final_skill_name','final_method','quality_status']):
+            key = (r['skill_type'], self.key(r['skill_text_recovered']))
+            self.groups.setdefault(key, []).append(r)
+        for key, rows in self.groups.items():
+            for r in rows:
+                name = r['final_skill_name']
+                if r['quality_status'] == 'TRIAL_ACCEPTED' and valid_skill_name(name):
+                    k = (key[0], self.key(name))
+                    self.display[k] = min(name, self.display.get(k, name))
+
+    @staticmethod
+    def key(name):
+        return normalize_whitespace(unicodedata.normalize('NFC', name)).casefold()
+
+    def resolve(self, row, previous):
+        label = row['skill_type']
+        raw = row['extracted_skill_name']
+        if row.get('_recovered_name'):
+            self.counts['CONTEXT_RECOVERED'] += 1
+            return row['_recovered_name']
+        exact = self.recovery_names.get((label, self.key(raw)))
+        if exact:
+            self.counts['RECOVERY_EXACT_NAME'] += 1
+            return exact
+        rows = self.groups.get((label, self.key(raw)), [])
+        names = {r['final_skill_name'] for r in rows}
+        if rows and len(names) == 1 and all(r['quality_status'] == 'TRIAL_ACCEPTED' for r in rows) and valid_skill_name(next(iter(names))):
+            name = next(iter(names))
+            status = 'MAPPED_TRIAL'
+        else:
+            # Keep original evidence, not a potentially incorrect SBERT merge.
+            name = raw
+            status = 'NEEDS_REVIEW' if rows else 'UNMAPPED'
+            self.audit.append(dict(job_id=row['job_id'], skill_type=label, extracted_skill_name=raw, previous_skill_name=previous, reason=status, raw_skill_text=row['raw_skill_text']))
+        key = (label, self.key(name))
+        self.counts[status] += 1
+        return self.display.get(key, key[1])
+
+
+def normalize_skills_sbert(entries, extractor, previous_dir, hybrid=None):
     """Deterministic representative matching, restricted to the same NER type."""
     import numpy as np
     from sentence_transformers import SentenceTransformer
@@ -456,6 +724,7 @@ def normalize_skills_sbert(entries, extractor, previous_dir):
         path = previous_dir / 'job_skills.parquet'
         if path.exists() and {'skill_type', 'skill_name', 'similarity_score'}.issubset(pq.read_schema(path).names):
             prior = {(r['skill_type'], r['skill_name']) for r in pq.read_table(path, columns=['skill_type','skill_name']).to_pylist()}
+    prior = {(typ, unicodedata.normalize('NFC', name.casefold())) for typ, name in prior}
     prior &= candidates
     model = SentenceTransformer(os.getenv('JOBS_SBERT_MODEL', 'sentence-transformers/paraphrase-multilingual-mpnet-base-v2'), device='cpu')
     keys = sorted(candidates | prior)
@@ -493,8 +762,13 @@ def normalize_skills_sbert(entries, extractor, previous_dir):
         for row in rows:
             label = row['skill_type']
             name, score = mapping[label,row['skill_name']]
-            sid = canonical_hash(['ner-skill-v1',label,name])
+            if hybrid is not None:
+                name = hybrid.resolve(row, name)
+            sid = canonical_hash(['ner-skill-v1',label,unicodedata.normalize('NFC',name.casefold())])
             r = dict(row,skill_id=sid,skill_name=name,similarity_score=score)
+            r.pop('_recovered_name', None)
+            if row.get('_recovered_name'):
+                r['similarity_score'] = 1.0  # Exact phrase recovery, not SBERT similarity.
             extractor.skills[sid] = dict(skill_id=sid,skill_name=name,skill_type=label)
             if sid not in selected or (r['confidence_score'],r['similarity_score']) > (selected[sid]['confidence_score'],selected[sid]['similarity_score']):
                 selected[sid] = r
@@ -694,7 +968,7 @@ def validate_tables(tables, skill_ids, location_ids):
         if r['job_id'] not in jobs or r['skill_id'] not in skill_ids: raise ValueError('Skill FK failed')
         if not valid_skill_name(r['skill_name']) or not valid_skill_name(r['extracted_skill_name']): raise ValueError('Invalid skill name')
         if r['skill_type'] not in {'HARD_SKILL', 'SOFT_SKILL'}: raise ValueError('Invalid skill type')
-        if r['skill_id'] != canonical_hash(['ner-skill-v1', r['skill_type'], r['skill_name']]): raise ValueError('Skill identity mismatch')
+        if r['skill_id'] != canonical_hash(['ner-skill-v1', r['skill_type'], unicodedata.normalize('NFC',r['skill_name'].casefold())]): raise ValueError('Skill identity mismatch')
         if not -1 <= r['similarity_score'] <= 1: raise ValueError('Invalid similarity')
         if r['confidence_score'] is not None and not 0 <= r['confidence_score'] <= 1: raise ValueError('Invalid confidence')
 
@@ -1128,6 +1402,10 @@ def resolve_ner_checkpoint():
 
 
 def configure_skill_extractor():
+    normalized_path = os.getenv("JOBS_NORMALIZED_CACHE_FILE")
+    if normalized_path:
+        LOG.info("Using normalized SQLite V4; NER and SBERT disabled")
+        return NormalizedCacheExtractor(normalized_path)
     checkpoint = resolve_ner_checkpoint()
     sys.path.insert(0, str(ROOT))
     LOG.info('NER + dynamic SBERT skill extraction: checkpoint=%s', checkpoint)
@@ -1253,6 +1531,12 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         try: import pyarrow  # noqa: F401
         except ImportError as exc: raise RuntimeError('Cài pyarrow trong requirements-silver.txt trước khi xuất Parquet') from exc
     skills = configure_skill_extractor()
+    cache_mode = isinstance(skills, NormalizedCacheExtractor)
+    incremental_path = os.getenv("JOBS_SKILL_INCREMENTAL_CACHE_FILE")
+    if cache_mode and incremental_path:
+        skills.enable_incremental(incremental_path, mapping_dir)
+    if not cache_mode:
+        skills.recovery = SkillRecovery(mapping_dir/'skill_recovery_rules.csv')
     locations = LocationNormalizer(mapping_dir/'location_dictionary.csv',mapping_dir/'location_aliases.csv',location_policy)
     incoming,inputs = read_bronze(bronze_dir) if incoming_batch is None else incoming_batch
     output_dir.mkdir(parents=True,exist_ok=True)
@@ -1328,7 +1612,11 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         )
 
         canonical, business_audit = deduplicate_business_jobs(successful)
-        canonical = normalize_skills_sbert(canonical, skills, previous_dir)
+        if not cache_mode:
+            hybrid = HybridSkillMapping(mapping_dir/'pipeline_skill_mapping_updated.csv')
+            hybrid.recovery_names = {(label, hybrid.key(name)): name for (label, _), rules in skills.recovery.rules.items() for _, name in rules}
+            hybrid.display.update(hybrid.recovery_names)
+            canonical = normalize_skills_sbert(canonical, skills, previous_dir, hybrid)
         for job,company,locs,job_skills,envelope in canonical:
             job_id = job['job_id']
             apply_status(job, company, locs, job_skills, previous_status, canonical_hash)
@@ -1357,6 +1645,19 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
         (stage/'references').mkdir()
         for name in ['location_dictionary.csv','location_aliases.csv']:
             shutil.copy2(mapping_dir/name,stage/'references'/name)
+        if cache_mode:
+            write_json(stage/'references'/'normalized_cache_metadata.json', skills.metadata)
+            if file_hash(skills.path) != skills.digest:
+                raise RuntimeError("Normalized cache changed during run")
+            write_jsonl(stage/'skill_recovery_audit.jsonl', [])
+            write_jsonl(stage/'skill_mapping_review.jsonl', [])
+        else:
+            shutil.copy2(hybrid.path, stage/'references'/'pipeline_skill_mapping_updated.csv')
+            if file_hash(stage/'references'/'pipeline_skill_mapping_updated.csv') != hybrid.digest: raise ValueError('Mapping changed during run')
+            shutil.copy2(skills.recovery.path, stage/'references'/'skill_recovery_rules.csv')
+            if file_hash(stage/'references'/'skill_recovery_rules.csv') != skills.recovery.digest: raise ValueError('Recovery rules changed during run')
+            write_jsonl(stage/'skill_recovery_audit.jsonl', skills.recovery.audit)
+            write_jsonl(stage/'skill_mapping_review.jsonl', hybrid.audit)
         used_skill_ids = sorted({r['skill_id'] for r in tables['job_skills']})
         write_jsonl(stage/'references'/'ner_skills.jsonl', [skills.skills[sid] for sid in used_skill_ids])
         flags = Counter(f for r in tables['job_postings'] for f in r['data_quality_flags'])
@@ -1372,19 +1673,35 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
             ner_cache_hits=skills.cache_hits,
             ner_cache_misses=skills.cache_misses)
         write_jsonl(stage/'skill_validation_rejected.jsonl', skills.rejected_skills)
+        metrics['skill_recovery_counts'] = {} if cache_mode else dict(skills.recovery.counts)
+        metrics['hybrid_mapping_counts'] = dict(skills.methods) if cache_mode else dict(hybrid.counts)
         metrics['skill_validation_rejected_spans'] = len(skills.rejected_skills)
         metrics['skill_validation_reasons'] = dict(Counter(r['reason'] for r in skills.rejected_skills))
+        if hasattr(skills, "incremental_counts"):
+            metrics["incremental_skill_counts"] = dict(skills.incremental_counts)
+            metrics["incremental_skill_signature"] = skills.incremental_signature
+            if file_hash(skills.incremental_recovery.path) != skills.incremental_recovery.digest or file_hash(skills.incremental_mapping.path) != skills.incremental_mapping.digest:
+                raise RuntimeError("Incremental skill rules changed during run")
+            skills.incremental_db.close()
+            skills.incremental_model = None
         write_json(stage/'metrics.json',metrics)
         files = {p.relative_to(stage).as_posix():dict(sha256=file_hash(p),bytes=p.stat().st_size)
                  for p in sorted(stage.rglob('*')) if p.is_file()}
         manifest = dict(dataset='silver.jobs',status='completed',snapshot_id=snapshot_id,
             processed_at=now,format=effective_format,location_policy=location_policy,
-            skill_extraction='ner-sbert-dynamic-v3',skill_validation='structural-span-v1',ner_checkpoint=skills.checkpoint,
+            skill_extraction='skill-normalized-v4-trial' if cache_mode else 'ner-sbert-hybrid-trial-v3-recovery-v3',skill_recovery_sha256=skills.metadata['recovery_rules_sha256'] if cache_mode else skills.recovery.digest,skill_mapping_sha256=skills.metadata['mapping_sha256'] if cache_mode else hybrid.digest,skill_validation='structural-span-v1',ner_checkpoint=skills.checkpoint,
             ner_aggregation=os.getenv('JOBS_NER_AGGREGATION','first'),
             ner_min_confidence=float(os.getenv('JOBS_NER_MIN_CONFIDENCE','0.75')),
             sbert_threshold=float(os.getenv('JOBS_SBERT_THRESHOLD','0.85')),
             input_manifests=inputs,code_sha256=file_hash(Path(__file__)),
             table_counts=metrics['table_counts'],checks=dict(primary_keys=True,foreign_keys=True,ranges=True),files=files)
+        if cache_mode:
+            manifest['normalized_cache_sha256'] = skills.digest
+            manifest['similarity_score_policy'] = '1.0 placeholder for accepted cache mapping; not cosine similarity'
+            metrics['normalized_cache_metadata'] = skills.metadata
+            # Metrics already serialized above; refresh checksum after updating.
+            write_json(stage/'metrics.json', metrics)
+            manifest['files']['metrics.json'] = dict(sha256=file_hash(stage/'metrics.json'),bytes=(stage/'metrics.json').stat().st_size)
         write_json(stage/'manifest.json',manifest)
         final = snapshots/snapshot_id
         stage.rename(final)

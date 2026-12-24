@@ -261,6 +261,19 @@ services:
     - /opt/airflow/jobs/demo_pipeline.py
     restart: 'no'
     working_dir: /opt/airflow
+  streamlit:
+    container_name: 26tlcn-lakehouse-streamlit
+    build: ./streamlit_app
+    restart: unless-stopped
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: career_explorer
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      trino:
+        condition: service_started
 volumes:
   postgres-data:
     name: 26tlcn-lakehouse-postgres-data
