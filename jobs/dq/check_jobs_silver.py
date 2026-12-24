@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tempfile
+import unicodedata
 from datetime import date, datetime, timezone
 from decimal import Decimal, localcontext
 from functools import reduce
@@ -21,7 +22,7 @@ TABLES = ("job_postings", "companies", "job_locations", "job_skills")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 HASH_EXCLUDED = {"processed_at", "crawled_at", "record_status", "raw_id",
                  "ingestion_batch_id", "source_file", "source_record_index",
-                 "ingested_at", "business_hash"}
+                 "ingested_at", "business_hash", "gold_process", "gold_content_hash", "gold_processed_at"}
 
 def json_default(value):
     if isinstance(value, Decimal):
@@ -494,7 +495,15 @@ def row_rules(frame, schemas, processed_at, table, issues):
     elif table == 'job_skills':
         c = F.col('confidence_score')
         add('CONFIDENCE_RANGE', (c < 0) | (c > 1))
-        add('SKILL_REQUIREMENT_UNKNOWN', F.col('is_required').isNull(), 'is_required', 'warning')
+        if 'is_required' in frame.columns:
+            add('SKILL_REQUIREMENT_UNKNOWN', F.col('is_required').isNull(), 'is_required', 'warning')
+        if 'similarity_score' in frame.columns:
+            c = F.col('similarity_score')
+            add('SIMILARITY_RANGE', (c < -1) | (c > 1))
+        if 'skill_type' in frame.columns:
+            add('SKILL_TYPE', ~F.col('skill_type').isin('HARD_SKILL', 'SOFT_SKILL'))
+            identity = F.udf(lambda typ, name: hashlib.sha256(canonical(['ner-skill-v1', typ, unicodedata.normalize('NFC', name.casefold())]).encode('utf-8')).hexdigest() if typ and name else None, T.StringType())
+            add('SKILL_IDENTITY', ~F.col('skill_id').eqNullSafe(identity(F.col('skill_type'), F.col('skill_name'))))
     # One aggregate action for all row-level checks, not collect() on raw data.
     counts = frame.agg(*[F.sum(F.when(cond, 1).otherwise(0)).alias('r'+str(i))
                          for i, (_, _, _, cond) in enumerate(rules)]).first()
@@ -582,6 +591,9 @@ def validate_frames(frames, contracts, frozen, references, processed_at, counts,
     linked = jobs.alias('j').join(companies.alias('c'), F.col('j.company_id') == F.col('c.company_id'))
     issues.add('COMPANY_SOURCE_MISMATCH', 'job_postings', 'company_id',
                count=linked.where(~F.col('j.source_name').eqNullSafe(F.col('c.source_name'))).count())
+    if 'reference.skill_attributes' in references:
+        foreign_check(skills, ['skill_id', 'skill_name', 'skill_type'], references['reference.skill_attributes'],
+                      ['skill_id', 'skill_name', 'skill_type'], 'job_skills', issues, 'SKILL_REFERENCE_ATTRIBUTES')
     total = jobs.select('job_id').distinct().count()
     covered = {
         'company': jobs.join(companies.select('company_id').distinct(), 'company_id').select('job_id').distinct().count(),
@@ -597,10 +609,12 @@ def validate_frames(frames, contracts, frozen, references, processed_at, counts,
         issues.add('COVERAGE_GAP', 'job_postings', name, count=total-numerator, severity='warning')
         if thresholds[name] is not None and ratio < thresholds[name]:
             issues.add('COVERAGE_THRESHOLD', 'job_postings', name, sample=ratio)
-    required = skills.where(F.col('is_required') == True)
-    report['skills'] = dict(pairs=report['rows']['job_skills'], required_pairs=required.count(),
-        jobs_with_required_skills=required.select('job_id').distinct().count(),
-        unknown_required_pairs=skills.where(F.col('is_required').isNull()).count())
+    report['skills'] = dict(pairs=report['rows']['job_skills'], jobs_with_skills=skills.select('job_id').distinct().count())
+    if 'is_required' in skills.columns:
+        required = skills.where(F.col('is_required') == True)
+        report['skills'].update(required_pairs=required.count(),
+            jobs_with_required_skills=required.select('job_id').distinct().count(),
+            unknown_required_pairs=skills.where(F.col('is_required').isNull()).count())
     report.update(source_counts=bounded_counts(jobs, 'source_name'), salary_types=bounded_counts(jobs, 'salary_type'),
                   quality_flags=bounded_counts(jobs.select(F.explode('data_quality_flags').alias('flag')), 'flag'))
     for name in ('table_counts', 'source_counts', 'salary_types', 'quality_flags'):
@@ -651,7 +665,9 @@ def check(silver_root='s3://silver/jobs', *, schema_path=None, expected_snapshot
             frozen = load_contract(decode_json(fetch('schema.json').read_bytes()))
             metrics = decode_json(fetch('metrics.json').read_bytes())
             default_config = ROOT / 'configs/schema/job_schema.json'
-            config_path = Path(schema_path) if schema_path else default_config if default_config.is_file() else None
+            # NLP snapshots carry a different schema from the legacy dictionary contract.
+            nlp_snapshot = 'references/ner_skills.jsonl' in files
+            config_path = Path(schema_path) if schema_path else default_config if default_config.is_file() and not nlp_snapshot else None
             config_bytes = config_path.read_bytes() if config_path else None
             contracts = load_contract(decode_json(config_bytes.decode('utf-8-sig'))) if config_bytes else frozen
             report['schema_source'] = str(config_path.resolve()) if config_path else 'snapshot/schema.json'
@@ -665,8 +681,10 @@ def check(silver_root='s3://silver/jobs', *, schema_path=None, expected_snapshot
             if any(i['severity'] == 'error' for i in issues.export()):
                 raise ValueError('Config and producer schema disagree; fix process_job_silver output or its schema contract')
             paths = {t: [fetch(t+'.'+ext, data_base) for ext in formats] for t in TABLES}
+            skill_reference = 'references/ner_skills.jsonl' if nlp_snapshot else 'references/skill_dictionary.csv'
             ref_files = {'reference.locations': (fetch('references/location_dictionary.csv'), 'location_id'),
-                         'reference.skills': (fetch('references/skill_dictionary.csv'), 'skill_id')}
+                         'reference.skills': (fetch(skill_reference), 'skill_id')}
+            report['skill_reference'] = skill_reference
             for name, path in (reference_paths or {}).items():
                 if name in ref_files:
                     raise ValueError(f'Cannot replace frozen reference: {name}')
@@ -690,7 +708,17 @@ def check(silver_root='s3://silver/jobs', *, schema_path=None, expected_snapshot
             spark.sparkContext.addPyFile(str(Path(__file__).resolve()))
             frames, references = {}, {}
             for name, (path, key) in ref_files.items():
-                frame = spark.read.option('header', True).option('inferSchema', False).option('mode', 'FAILFAST').csv(str(path))
+                if path.suffix == '.jsonl':
+                    from pyspark.sql import types as T
+                    schema = T.StructType([T.StructField(k, T.StringType()) for k in ('skill_id', 'skill_name', 'skill_type')])
+                    frame = spark.read.schema(schema).option('mode', 'FAILFAST').json(str(path))
+                    issues.add('INVALID_SKILL_REFERENCE', name, count=frame.where(
+                        F.col('skill_name').isNull() | (F.trim(F.col('skill_name')) == '') |
+                        F.col('skill_type').isNull() | ~F.col('skill_type').isin('HARD_SKILL', 'SOFT_SKILL')).count())
+                    # Retain attributes for checking fact/catalog agreement.
+                    references['reference.skill_attributes'] = frame
+                else:
+                    frame = spark.read.option('header', True).option('inferSchema', False).option('mode', 'FAILFAST').csv(str(path))
                 if key not in frame.columns:
                     raise ValueError(f'Missing {key} in {name}')
                 frame = frame.select(key).persist(StorageLevel.DISK_ONLY)

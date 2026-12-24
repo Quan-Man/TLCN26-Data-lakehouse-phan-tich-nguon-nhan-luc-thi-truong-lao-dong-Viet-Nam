@@ -25,7 +25,6 @@
     <name>datanucleus.schema.autoCreateAll</name>
     <value>false</value>
   </property>
-
   <property>
     <name>hive.metastore.warehouse.dir</name>
     <value>file:///opt/hive/data/warehouse</value>

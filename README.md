@@ -211,4 +211,38 @@ Dashboard khoảng cách cung–cầu, đánh giá kỹ năng đào tạo và d�
 | Tuần 7–8 | Làm sạch dữ liệu, xây dựng các tầng Lakehouse |
 | Tuần 9–10 | Triển khai và đánh giá module chuẩn hóa kỹ năng |
 | Tuần 11–12 | Tổng hợp chỉ số, nạp PostgreSQL, xây dựng dashboard |
-| Tuần 13 | Kiểm thử hệ thống, đánh giá kết quả và hoàn thiện báo cáo |# TLCN26-Data-lakehouse-phan-tich-nguon-nhan-luc-thi-truong-lao-dong-Viet-Nam
+| Tuần 13 | Kiểm thử hệ thống, đánh giá kết quả và hoàn thiện báo cáo |
+
+## 12. Thiết lập môi trường và khôi phục dữ liệu
+
+### Tạo `.env`
+
+Nếu đang dùng bản cũ của dự án, hãy sao lưu riêng `.env` trước khi kéo bản cập nhật bỏ theo dõi file này. Git có thể xóa bản được theo dõi khi cập nhật. Khôi phục bản sao vào thư mục gốc sau khi cập nhật.
+
+Trên máy mới, chạy lệnh PowerShell sau tại thư mục gốc của dự án.
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
+```
+
+Điền mật khẩu PostgreSQL, MinIO, Airflow và Superset trong `.env`. Tạo khóa Fernet hợp lệ cho `AIRFLOW_FERNET_KEY` và khóa ngẫu nhiên riêng cho `AIRFLOW_SECRET_KEY` và `SUPERSET_SECRET_KEY`. Kiểm tra các cổng trước khi chạy Docker Compose. Với hệ thống đã có dữ liệu, dùng lại thông tin xác thực và khóa mã hóa tương ứng từ kho bí mật của nhóm. Không đưa `.env` vào Git hoặc thư mục Drive chia sẻ dữ liệu.
+
+### Tải dữ liệu và cache từ Google Drive
+
+Thư mục Google Drive của nhóm hiện chờ cập nhật liên kết `<GOOGLE_DRIVE_DATA_URL>`. Khi có liên kết, tải các file cần dùng và đặt theo đường dẫn tương đối dưới đây. Nếu tải dạng ZIP, giải nén và kiểm tra để tránh lồng thêm thư mục `data`. Giữ bản sao của file hiện có trước khi thay thế.
+
+| Đường dẫn trong dự án | Mục đích |
+| --- | --- |
+| `data/kaggle/output/skill_normalized_cache.sqlite` | Bắt buộc cho DAG Silver hiện tại. Đường dẫn trong Airflow là `/opt/airflow/data/kaggle/output/skill_normalized_cache.sqlite`. |
+| `data/kaggle/output/skill_incremental_cache.sqlite` | Khôi phục nếu cần dùng lại kết quả tăng dần. Silver tự tạo nếu chưa có. |
+| `data/kaggle/input/winners.jsonl` | Dữ liệu đầu vào Kaggle. |
+| `data/kaggle/output/ner_cache.sqlite` | Cache dự đoán NER. |
+| `data/kaggle/output/ner_cache_segmented.sqlite` | Cache NER cho dữ liệu đã phân đoạn. |
+
+Trước khi chạy Silver, so sánh kết quả lệnh dưới đây với SHA-256 của bản cache chuẩn hóa đi kèm phiên bản này. Nếu khác, kiểm tra lại phiên bản và tải lại file từ nhóm.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath data/kaggle/output/skill_normalized_cache.sqlite
+```
+
+SHA-256 dự kiến là `C867789D81344599297A4B61E97D4EE0B7A1D86DD18D6C5992CEC1363E96577F`.

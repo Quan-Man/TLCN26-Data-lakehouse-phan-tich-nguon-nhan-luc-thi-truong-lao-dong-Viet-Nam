@@ -1,5 +1,3 @@
-"""Install version-matched JVM dependencies at image build time."""
-
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +9,6 @@ import urllib.error
 import urllib.request
 
 import pyspark
-
 
 BASE = "https://repo.maven.apache.org/maven2/"
 ARTIFACTS = [
@@ -27,9 +24,7 @@ REQUEST_TIMEOUT_SECONDS = 120
 SHA1_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 USER_AGENT = "26tlcn-lakehouse-docker-build/1.0"
 
-
 def request(url: str) -> urllib.request.Request:
-    """Create a Maven request that avoids transparent content encoding."""
     return urllib.request.Request(
         url,
         headers={
@@ -38,9 +33,7 @@ def request(url: str) -> urllib.request.Request:
         },
     )
 
-
 def sha1_file(path: Path) -> str:
-    """Calculate a file SHA-1 without loading the entire JAR into memory."""
     digest = hashlib.sha1()
     with path.open("rb") as stream:
         while chunk := stream.read(CHUNK_SIZE):
@@ -49,10 +42,8 @@ def sha1_file(path: Path) -> str:
 
 
 def fetch_expected_sha1(artifact_url: str) -> str:
-    """Read and validate the checksum published by Maven Central."""
     checksum_url = artifact_url + ".sha1"
     last_error: Exception | None = None
-
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(
@@ -86,9 +77,7 @@ def fetch_expected_sha1(artifact_url: str) -> str:
         f"Unable to read checksum after {MAX_ATTEMPTS} attempts: {checksum_url}"
     ) from last_error
 
-
 def download_once(url: str, temporary: Path) -> tuple[str, int]:
-    """Download one file and return its SHA-1 and byte count."""
     digest = hashlib.sha1()
     downloaded = 0
 
@@ -114,9 +103,7 @@ def download_once(url: str, temporary: Path) -> tuple[str, int]:
 
     return digest.hexdigest(), downloaded
 
-
 def download_verified(artifact: str, jars: Path) -> None:
-    """Download one artifact with retries and atomic installation."""
     artifact_url = BASE + artifact
     target = jars / Path(artifact).name
     temporary = target.with_name(target.name + ".part")
@@ -173,7 +160,6 @@ def download_verified(artifact: str, jars: Path) -> None:
         f"Failed to download {target.name} after {MAX_ATTEMPTS} attempts"
     ) from last_error
 
-
 def main() -> None:
     jars = Path(pyspark.__file__).resolve().parent / "jars"
     expected_hadoop_jar = jars / "hadoop-client-runtime-3.3.4.jar"
@@ -181,10 +167,8 @@ def main() -> None:
         raise RuntimeError(
             "Unexpected Hadoop version in PySpark; re-check S3A compatibility"
         )
-
     for artifact in ARTIFACTS:
         download_verified(artifact, jars)
-
 
 if __name__ == "__main__":
     main()

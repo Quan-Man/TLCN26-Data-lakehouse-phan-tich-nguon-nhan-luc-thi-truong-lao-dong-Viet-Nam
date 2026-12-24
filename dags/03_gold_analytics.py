@@ -41,51 +41,12 @@ with DAG(
         ),
     )
 
-    # JOBS GOLD
-    # Build dim_skill, dim_company and fact_job_posting
+    # JOBS GOLD: one checked transaction boundary; mark Silver after all job steps.
     build_fact_job = BashOperator(
         task_id="build_fact_job_posting",
-        bash_command=(
-            "cd /opt/airflow && "
-            "python -m jobs.gold.build_jobs_gold "
-            f"--silver-root {JOBS_SILVER_ROOT} "
-            f"--shared-root {SHARED_ROOT} "
-            f"--gold-root {JOBS_GOLD_ROOT} "
-            "--no-bridges "
-            "--replace-fact-schema"
-        ),
-    )
-
-
-    # Build fact_job_skill
-    build_job_skill = BashOperator(
-        task_id="build_job_skill",
-        bash_command=(
-            "cd /opt/airflow && "
-            "python -m jobs.gold.build_fact_job_skill "
-            "--replace-fact-schema"
-        ),
-    )
-
-
-    # Build bridge_job_location
-    build_bridge_job = BashOperator(
-        task_id="build_job_bridge",
-        bash_command=(
-            "cd /opt/airflow && "
-            "python -m jobs.gold.build_job_bridges "
-            f"--silver-root {JOBS_SILVER_ROOT} "
-            f"--shared-root {SHARED_ROOT} "
-            f"--gold-root {JOBS_GOLD_ROOT}"
-        ),
-    )
-
-    check_jobs_gold = BashOperator(
-        task_id="check_jobs_gold",
-        bash_command=(
-            "cd /opt/airflow && "
-            "python -m jobs.dq.check_job_skill_gold"
-        ),
+        pool="jobs_etl_serial",
+        bash_command=("cd /opt/airflow && "
+                      "python -m jobs.gold.run_jobs_gold_checked"),
     )
 
     # EDUCATION GOLD
@@ -137,9 +98,6 @@ with DAG(
     (
     build_shared_dimensions
     >> build_fact_job
-    >> build_job_skill
-    >> build_bridge_job
-    >> check_jobs_gold
     >> build_education_gold
     >> check_education_gold
     >> build_economy_gold

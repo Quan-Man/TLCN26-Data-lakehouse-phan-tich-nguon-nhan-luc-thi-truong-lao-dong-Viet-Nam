@@ -1,0 +1,2 @@
+run_id,mapping_version,created_at,model_selection,status,reason,first_month,last_month,economy_feature_count
+bda67041274e41fcb9e2475ae058e516,candidate-local-groups-2025-title-review-v3,2026-12-19T06:20:32.459689+00:00,forecast,completed,,2025-01,2025-12,0

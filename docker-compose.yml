@@ -1,3 +1,5 @@
+# Unified lakehouse: Education, Jobs, Economy
+# Keep existing .env and named volumes.
 name: 26tlcn-lakehouse
 x-airflow-env: &airflow-env
   AIRFLOW__CORE__EXECUTOR: LocalExecutor
@@ -33,7 +35,7 @@ x-airflow-volumes: &airflow-volumes
 - ./dags:/opt/airflow/dags
 - ./jobs:/opt/airflow/jobs
 - ./data:/opt/airflow/data
-- ./configs:/opt/airflow/configs:rw
+- ./configs:/opt/airflow/configs:ro
 - ./sql:/opt/airflow/sql:ro
 - airflow-logs:/opt/airflow/logs
 services:
@@ -178,11 +180,7 @@ services:
   airflow-scheduler:
     image: 26tlcn-lakehouse/airflow-spark:2.10.5-3.5.5
     user: '50000:0'
-    environment:
-      <<: *airflow-env
-      SUPERSET_URL: http://superset:8088
-      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-admin}
-      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+    environment: *airflow-env
     volumes: *airflow-volumes
     depends_on:
       airflow-webserver:
@@ -263,6 +261,19 @@ services:
     - /opt/airflow/jobs/demo_pipeline.py
     restart: 'no'
     working_dir: /opt/airflow
+  streamlit:
+    container_name: 26tlcn-lakehouse-streamlit
+    build: ./streamlit_app
+    restart: unless-stopped
+    environment:
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: career_explorer
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      trino:
+        condition: service_started
 volumes:
   postgres-data:
     name: 26tlcn-lakehouse-postgres-data

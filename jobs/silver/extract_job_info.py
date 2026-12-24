@@ -16,13 +16,11 @@ from process_job_silver import (
     read_bronze,
 )
 
-
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BRONZE = ROOT / "data" / "bronze" / "job_posting"
 DEFAULT_MAPPING = ROOT / "configs" / "mappings"
 DEFAULT_OUTPUT = ROOT / "data" / "silver" / "job_skills.jsonl"
 LOGGER = logging.getLogger("silver.extract_job_info")
-
 
 def extract(records: list[dict], normalizer: SkillNormalizer) -> list[dict]:
     extracted = []

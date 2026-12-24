@@ -1,29 +1,19 @@
 import asyncio
-import json
 import re
 from datetime import datetime
-from pathlib import Path
 from urllib.parse import urljoin
 
 from playwright.async_api import (
     async_playwright,
     TimeoutError as PlaywrightTimeoutError,
 )
+from jobs.common.job_parquet import BronzeSink
 
 # CẤU HÌNH CHUNG
 BASE_URL = "https://timviec365.vn"
 
-OUTPUT_FILE = (
-    Path(__file__).resolve().parents[2] / "data" / "jobs"
-    / f"timviec365_all_jobs_raw_"
-      f"{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.json"
-)
-
 MAX_RETRIES = 3
-
 PAGE_TIMEOUT = 30000  # 30 seconds
-
-# SỐ TRANG CHI TIẾT ĐƯỢC CRAWL ĐỒNG THỜI
 CONCURRENCY = 10
 
 # DANH SÁCH DANH MỤC CẦN CRAWL: 8
@@ -55,7 +45,7 @@ CATEGORIES = [
     },
 
     {
-        "category_name": "IT",
+        "category_name": "Công nghệ thông tin",
         "base_url": (
             "https://timviec365.vn/"
             "viec-lam-it-phan-mem-c13v0"
@@ -68,7 +58,7 @@ CATEGORIES = [
     },
 
     {
-        "category_name": "Biên - Phiên dịch",
+        "category_name": "Biên dịch - Phiên dịch",
         "base_url": (
             "https://timviec365.vn/"
             "viec-lam-bien-phien-dich-c22v0"
@@ -141,6 +131,110 @@ CATEGORIES = [
         "page_url_template": (
             "https://timviec365.vn/"
             "viec-lam-quan-tri-kinh-doanh-c20v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Kế toán - Kiểm toán",
+        "base_url": (
+            "https://timviec365.vn/"
+            "tim-viec-lam-ke-toan"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "tim-viec-lam-ke-toan"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Xây dựng",
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-xay-dung-c4v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-xay-dung-c4v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Khách sạn - Nhà hàng",   
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-khach-san-nha-hang-c8v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-khach-san-nha-hang-c8v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Marketing",
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-marketing-pr-c14v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-marketing-pr-c14v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Giáo dục - Đào tạo",
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-giao-duc-dao-tao-c17v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-giao-duc-dao-tao-c17v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Y tế",
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-y-te-duoc-c19v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-y-te-duoc-c19v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Logistics - Vận tải",
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-logistic-c129v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-logistic-c129v0"
+            "?page={page}"
+        ),
+    },
+
+    {
+        "category_name": "Dệt may",  
+        "base_url": (
+            "https://timviec365.vn/"
+            "viec-lam-det-may-da-giay-c23v0"
+        ),
+        "page_url_template": (
+            "https://timviec365.vn/"
+            "viec-lam-det-may-da-giay-c23v0"
             "?page={page}"
         ),
     },
@@ -550,7 +644,6 @@ async def crawl_category_page(page, category, page_number):
 
     # PARSE
     jobs = []
-    seen_ids = set()
 
     for i in range(card_count):
         card = cards.nth(i)
@@ -563,10 +656,6 @@ async def crawl_category_page(page, category, page_number):
         if not job_id:
             continue
 
-        if job_id in seen_ids:
-            continue
-
-        seen_ids.add(job_id)
         jobs.append(job)
 
     return (card_count, len(jobs), jobs)
@@ -599,8 +688,9 @@ async def main():
         context.set_default_timeout(PAGE_TIMEOUT)
         listing_page = (await context.new_page())
 
-        all_basic_jobs = []
-        global_seen_ids = set()
+        sink = await asyncio.to_thread(BronzeSink, 'timviec365')
+        semaphore = asyncio.Semaphore(CONCURRENCY)
+        collected = 0
         category_statistics = {}
 
         # CRAWL CATEGORY
@@ -670,69 +760,35 @@ async def main():
                 pages_crawled += 1
                 new_jobs = 0
 
-                for job in page_jobs:
-                    job_id = job["job_id"]
+                tasks = [asyncio.create_task(crawl_job_detail_task(context=context, job_basic=job,
+                    crawled_at=crawled_at, semaphore=semaphore, index=i,
+                    total_jobs=len(page_jobs))) for i,job in enumerate(page_jobs,1)]
+                try:
+                    for task in asyncio.as_completed(tasks):
+                        try:
+                            result = await task
+                        except Exception as exc:
+                            print(f"[TASK ERROR] {exc}")
+                            continue
+                        if result:
+                            await asyncio.to_thread(sink.add, result)
+                            new_jobs += 1
+                            category_jobs += 1
+                            collected += 1
+                    await asyncio.to_thread(sink.flush)
+                finally:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                print(f"Page {page_number}: {new_jobs} observations")
 
-                    if (job_id in global_seen_ids):
-                        continue
-
-                    global_seen_ids.add(job_id)
-                    all_basic_jobs.append(job)
-                    category_jobs += 1
-                    new_jobs += 1
-
-                print(f"Page {page_number}: {new_jobs} jobs mới")
-
-        # CRAWL DETAIL
-        results = []
-
-        total_jobs = len(all_basic_jobs)
-        semaphore = asyncio.Semaphore(CONCURRENCY)
-
-        tasks = [
-            crawl_job_detail_task(
-                context=context,
-                job_basic=job_basic,
-                crawled_at=crawled_at,
-                semaphore=semaphore,
-                index=index,
-                total_jobs=total_jobs
-            )
-            
-            for index, job_basic in enumerate(
-                all_basic_jobs,
-                start=1
-            )
-        ]
-
-        task_results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        for result in task_results:
-            if isinstance(result, Exception):
-                print(f"[TASK ERROR] {result}")
-                continue
-
-            if result:
-                results.append(result)
-
-        print(f"Crawl detail thành công: {len(results)}/{total_jobs}")
-
-        # SAVE JSON
-        with open(
-            OUTPUT_FILE,
-            "w",
-            encoding="utf-8"
-        ) as f:
-            json.dump(
-                results,
-                f,
-                ensure_ascii=False,
-                indent=4
-            )
+        await asyncio.to_thread(sink.flush)
+        print(f"Total observations: {collected}")
 
         # FINAL
         print(f"{len(CATEGORIES)} danh mục")
-        print(f"Output: {OUTPUT_FILE}")
+        print(f"Output: s3://{sink.bucket}/{sink.prefix}")
 
         await browser.close()
 

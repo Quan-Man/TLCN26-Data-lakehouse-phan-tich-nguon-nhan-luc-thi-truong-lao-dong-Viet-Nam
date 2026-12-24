@@ -16,6 +16,20 @@ ENV JAVA_HOME=/opt/java/current
 
 USER airflow
 
+# PyTorch CPU
+RUN python -m pip install --no-cache-dir \
+    torch \
+    --index-url https://download.pytorch.org/whl/cpu
+
+# NLP dependencies
+COPY --chown=airflow:root \
+    docker/airflow/requirements-jobs-nlp.txt \
+    /tmp/requirements-jobs-nlp.txt
+
+RUN python -m pip install --no-cache-dir \
+    "apache-airflow==${AIRFLOW_VERSION}" \
+    -r /tmp/requirements-jobs-nlp.txt
+
 # Spark and Delta Lake
 RUN python -m pip install --no-cache-dir --no-deps \
         pyspark==3.5.5 \

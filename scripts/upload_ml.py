@@ -1,4 +1,5 @@
 """Create the local MinIO machine-learning bucket and upload ML artifacts with verification."""
+import argparse
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -43,8 +44,14 @@ def main():
         with urlopen(req, timeout=60) as response:
             return response.read()
 
-    source = root / 'data' / 'ml'
-    files = sorted(p for p in source.rglob('*') if p.is_file())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source', type=Path, default=root / 'data' / 'ml_results',
+                        help='Run output directory (only runs with a completion marker)')
+    source = parser.parse_args().source
+    # Never publish partially written runs.
+    runs = [p for p in source.iterdir() if p.is_dir()
+            and ((p / '_SUCCESS').is_file() or (p / '_SKIPPED').is_file())] if source.is_dir() else []
+    files = sorted(p for run in runs for p in run.rglob('*') if p.is_file())
     if not files:
         raise RuntimeError(f'No ML artifacts found: {source}')
     try:
@@ -73,3 +80,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

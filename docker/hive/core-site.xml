@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-  <!-- Hive Metastore resolves the s3:// locations registered by Trino using S3A. -->
   <property>
     <name>fs.s3.impl</name>
     <value>org.apache.hadoop.fs.s3a.S3AFileSystem</value>

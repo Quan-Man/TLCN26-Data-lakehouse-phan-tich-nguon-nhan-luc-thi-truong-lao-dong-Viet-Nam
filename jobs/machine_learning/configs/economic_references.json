@@ -1,0 +1,47 @@
+[
+  {
+    "field_code": "EDU",
+    "industry_id": "IND_b0908b1e7ce812980c0aad15",
+    "industry": "Giáo dục và đào tạo"
+  },
+  {
+    "field_code": "AGR",
+    "industry_id": "IND_1f52ab80ccc8785da6e36666",
+    "industry": "Nông nghiệp, lâm nghiệp và thủy sản"
+  },
+  {
+    "field_code": "IT",
+    "industry_id": "IND_73dcc364fe6550278da85c2e",
+    "industry": "Thông tin và truyền thông"
+  },
+  {
+    "field_code": "ENG",
+    "industry_id": "IND_e1d11b2253f9d80dd1cefe67",
+    "industry": "Công nghiệp chế biến, chế tạo"
+  },
+  {
+    "field_code": "ENG",
+    "industry_id": "IND_02f5006fc89e1a7d8406b465",
+    "industry": "Xây dựng"
+  },
+  {
+    "field_code": "ECO",
+    "industry_id": "IND_fb216f77abcc0155b3c1333a",
+    "industry": "Hoạt động tài chính, ngân hàng và bảo hiểm"
+  },
+  {
+    "field_code": "ECO",
+    "industry_id": "IND_509413334e4b1c850d5d0ea8",
+    "industry": "Bán buôn và bán lẻ; sửa chữa ô tô, mô tô, xe máy và xe có động cơ khác"
+  },
+  {
+    "field_code": "MED",
+    "industry_id": "IND_e9840e02d17c136b338150d6",
+    "industry": "Y tế và hoạt động trợ giúp xã hội"
+  },
+  {
+    "field_code": "ART",
+    "industry_id": "IND_e497daa3b92a8616b11f34ff",
+    "industry": "Nghệ thuật, vui chơi và giải trí"
+  }
+]

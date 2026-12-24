@@ -286,7 +286,7 @@ def validate_dimension(rows: list[dict[str, Any]], spec: DimensionSpec) -> None:
 
 def reconcile_dimension(source: Iterable[Mapping[str, Any]],
                         previous: list[dict[str, Any]], spec: DimensionSpec,
-                        as_of: date) -> list[dict[str, Any]]:
+                        as_of: date, *, allow_same_day_skill_correction: bool = False) -> list[dict[str, Any]]:
     """Pure, deterministic SCD2 reconciliation, also callable without Spark."""
     if spec.name == 'location':
         return reconcile_locations(source, previous, spec)
@@ -336,8 +336,21 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
             if token in versions:
                 old = versions[token]
                 if not same_attributes(old, row, spec):
-                    raise ValueError(f'{identifier}: attributes changed at the same '
-                                     'valid_from; supply a later effective date')
+                    # Only observed skill snapshots may correct the current
+                    # version within the same calendar day. Preserve its key.
+                    if (allow_same_day_skill_correction and spec.name == 'skill'
+                            and basis == 'OBSERVED' and start == as_of
+                            and old['is_current']
+                            and old['effective_date_basis'] == 'OBSERVED'
+                            and row['valid_to'] in (None, old['valid_to'])
+                            and row['_source_current'] in (None, True)):
+                        changed = [c for c in spec.attributes if old.get(c) != row.get(c)]
+                        LOG.info('Same-day skill correction: %s; attributes=%s',
+                                 identifier, changed)
+                        old.update({c: row[c] for c in spec.attributes})
+                    else:
+                        raise ValueError(f'{identifier}: attributes changed at the same '
+                                         'valid_from; supply a later effective date')
                 if row['valid_to'] not in (None, old['valid_to']):
                     raise ValueError(f'{identifier}: rewriting existing valid_to is not allowed')
                 if row['_source_current'] not in (None, old['is_current']):
@@ -367,8 +380,32 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
     return result
 
 
-DATE_FIELDS = ('date_key', 'full_date', 'day_number', 'day_name', 'week_number',
-               'iso_year', 'month_number', 'month_name', 'quarter_number',
+def reconcile_skill_snapshot(source, previous, spec, as_of):
+    if spec.name != 'skill':
+        raise ValueError('Snapshot retirement is restricted to skills')
+    source = list(source)
+    if not source:
+        raise ValueError('Empty skill catalog: refusing mass retirement')
+    ids = {r[spec.id_column] for r in source}
+    rows = reconcile_dimension(source, previous, spec, as_of,
+                               allow_same_day_skill_correction=True)
+    kept = []
+    for row in rows:
+        if row[spec.id_column] not in ids | {UNKNOWN_ID} and row['is_current']:
+            if row['valid_from'] > as_of:
+                raise ValueError('Cannot retire a future skill version')
+            if row['valid_from'] == as_of:
+                # Caller must verify retained facts before publishing this correction.
+                continue
+            row.update(valid_to=as_of, is_current=False)
+        kept.append(row)
+    rows = kept
+    validate_dimension(rows, spec)
+    return rows
+
+
+DATE_FIELDS = ('date_key', 'full_date', 'day_number', 'day_name', 'week_number', 'iso_year',
+               'month_number', 'month_name', 'quarter_number',
                'year_number', 'year_month', 'year_quarter', 'academic_year', 'is_weekend')
 
 
@@ -393,7 +430,6 @@ def observed_date_rows(days: Iterable[date], academic_start_month: int = 9) -> l
         'day_number': 1,
         'day_name': 'Unknown',
         'week_number': 0,
-        'iso_year': 1900,
         'month_number': 1,
         'month_name': 'Unknown',
         'quarter_number': 1,
@@ -496,14 +532,28 @@ def dimension_schema(spec: DimensionSpec):
 
 
 def date_schema():
-    from pyspark.sql.types import StructType, StructField, StringType, DateType, IntegerType, BooleanType
-    integers = {'date_key', 'day_number', 'week_number', 'iso_year', 'month_number',
-                'quarter_number', 'year_number'}
-    return StructType([StructField(column,
-        DateType() if column == 'full_date' else BooleanType() if column == 'is_weekend'
-        else IntegerType() if column in integers else StringType(), True)
-        for column in DATE_FIELDS])
+    from pyspark.sql.types import (
+        StructType, StructField, StringType,
+        DateType, IntegerType, BooleanType
+    )
 
+    integers = {
+        'date_key', 'day_number', 'week_number',
+        'iso_year', 'month_number',
+        'quarter_number', 'year_number'
+    }
+
+    return StructType([
+        StructField(
+            column,
+            DateType() if column == 'full_date'
+            else BooleanType() if column == 'is_weekend'
+            else IntegerType() if column in integers
+            else StringType(),
+            True
+        )
+        for column in DATE_FIELDS
+    ])
 
 def existing_delta(spark, path: str, expected_schema):
     from delta.tables import DeltaTable
@@ -554,7 +604,7 @@ def read_catalog(spark, path: str, spec: DimensionSpec, source_format: str = 'au
 
 
 def merge_rows(spark, path: str, rows: list[dict[str, Any]], schema,
-               key_column: str, existing: list[dict[str, Any]] | None) -> bool:
+               key_column: str, existing: list[dict[str, Any]] | None, *, delete_missing=False) -> bool:
     """One atomic merge, skip exact no-op reruns. Never delete absent keys."""
     from delta.tables import DeltaTable
     from pyspark.sql import functions as F
@@ -568,9 +618,12 @@ def merge_rows(spark, path: str, rows: list[dict[str, Any]], schema,
         frame.write.format('delta').mode('errorifexists').save(path)
     else:
         compare = ' OR '.join(f'NOT (t.`{c}` <=> s.`{c}`)' for c in frame.columns if c != key_column)
-        (DeltaTable.forPath(spark, path).alias('t')
+        merge = (DeltaTable.forPath(spark, path).alias('t')
             .merge(frame.alias('s'), F.col(f't.{key_column}') == F.col(f's.{key_column}'))
-            .whenMatchedUpdateAll(condition=compare).whenNotMatchedInsertAll().execute())
+            .whenMatchedUpdateAll(condition=compare).whenNotMatchedInsertAll())
+        if delete_missing:
+            merge = merge.whenNotMatchedBySourceDelete()
+        merge.execute()
     return True
 
 
@@ -717,6 +770,17 @@ def build_shared_dimensions(spark=None, *, sources: Mapping[str, str] | None = N
                 'current_members': len(result) - 1 if name == 'location' else sum(r['is_current'] for r in result) - 1}
         # Append-only calendar: preserve existing date rows and add only new dates.
         observed_days = observed_silver_dates(spark)
+                
+        # Extend calendar range
+        start = date(2015, 1, 1)
+        end = date(2030, 12, 31)
+
+        calendar_days = {
+            start + timedelta(days=i)
+            for i in range((end - start).days + 1)
+        }
+
+        observed_days.update(calendar_days)
         path, schema = f'{output_root}/dim_date', date_schema()
         old_frame = existing_delta(spark, path, schema)
         old_dates = bounded_rows(old_frame, 100002) if old_frame is not None else None

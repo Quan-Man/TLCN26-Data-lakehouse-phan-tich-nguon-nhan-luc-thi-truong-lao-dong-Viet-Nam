@@ -291,28 +291,35 @@ tables:
       warn_rate_gt: 0.0
       fail_rate_gt: 0.0
       empty: warn
-  # dim_occupation:
-  #   layer: gold
-  #   primary_key: &id009
-  #   - occupation_id
-  #   grain:
-  #     description: One row per occupation_id
-  #     columns: *id009
-  #   not_null:
-  #   - occupation_id
-  #   - occupation_name
-  #   types:
-  #     occupation_id: string
-  #     occupation_name: string
-  #   foreign_keys: []
-  #   ranges: {}
-  #   ordered_pairs: []
-  #   null_dependencies: []
-  #   mapping_coverage: []
-  #   thresholds:
-  #     warn_rate_gt: 0.0
-  #     fail_rate_gt: 0.0
-  #     empty: warn
+  dim_occupation:
+    layer: gold
+    primary_key:
+    - occupation_id
+    grain:
+      description: One row per occupation_id
+      columns:
+      - occupation_id
+    not_null:
+    - occupation_id
+    - occupation_name
+    - occupation_family
+    - group_code
+    - mapping_version
+    types:
+      occupation_id: string
+      occupation_name: string
+      occupation_family: string
+      group_code: string
+      mapping_version: string
+    foreign_keys: []
+    ranges: {}
+    ordered_pairs: []
+    null_dependencies: []
+    mapping_coverage: []
+    thresholds:
+      warn_rate_gt: 0.0
+      fail_rate_gt: 0.0
+      empty: fail
   # dim_industry:
   #   layer: gold
   #   primary_key: &id010
@@ -705,6 +712,52 @@ tables:
       warn_rate_gt: 0.0
       fail_rate_gt: 0.0
       empty: warn
+  bridge_job_occupation:
+    layer: gold
+    primary_key:
+    - job_fact_key
+    grain:
+      description: One row per job_fact_key
+      columns:
+      - job_fact_key
+    not_null:
+    - job_fact_key
+    - job_id
+    - occupation_status
+    - mapping_method
+    - mapping_version
+    - loaded_at
+    types:
+      job_fact_key: string
+      job_id: string
+      occupation_id: string
+      occupation_status: string
+      mapping_method: string
+      mapping_version: string
+      loaded_at: timestamp
+    foreign_keys:
+    - columns:
+      - job_fact_key
+      - job_id
+      references: fact_job_posting
+      reference_columns:
+      - job_fact_key
+      - job_id
+      nullable: false
+    - columns:
+      - occupation_id
+      references: dim_occupation
+      reference_columns:
+      - occupation_id
+      nullable: true
+    ranges: {}
+    ordered_pairs: []
+    null_dependencies: []
+    mapping_coverage: []
+    thresholds:
+      warn_rate_gt: 0.0
+      fail_rate_gt: 0.0
+      empty: fail
   agg_labor_demand:
     layer: gold
     primary_key: &id021

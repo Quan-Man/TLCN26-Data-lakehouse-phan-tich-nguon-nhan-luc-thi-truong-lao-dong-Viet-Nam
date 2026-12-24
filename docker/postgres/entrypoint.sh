@@ -11,10 +11,6 @@ die() {
     exit 1
 }
 
-# ============================================================
-# 1. Official PostgreSQL entrypoint
-# ============================================================
-
 vendor_entrypoint="${LAKEHOUSE_POSTGRES_ENTRYPOINT:-/usr/local/bin/docker-entrypoint.sh}"
 
 [[ -x "$vendor_entrypoint" ]] \
@@ -39,10 +35,6 @@ for arg in "$@"; do
             ;;
     esac
 done
-
-# ============================================================
-# 2. Environment configuration
-# ============================================================
 
 export POSTGRES_USER="${POSTGRES_USER:-postgres}"
 export POSTGRES_DB="${POSTGRES_DB:-postgres}"
@@ -73,10 +65,6 @@ do
     export "$variable"
 done
 
-# ============================================================
-# 3. Process management
-# ============================================================
-
 postgres_pid=''
 
 cleanup() {
@@ -103,10 +91,6 @@ trap 'exit 0' TERM INT
 
 rm -f -- "$ready_file"
 
-# ============================================================
-# 4. Start PostgreSQL
-# ============================================================
-
 log "Starting PostgreSQL."
 
 "$vendor_entrypoint" "$@" &
@@ -126,10 +110,6 @@ psql_command=(
     --dbname=postgres
     --set=ON_ERROR_STOP=1
 )
-
-# ============================================================
-# 5. Wait for PostgreSQL
-# ============================================================
 
 log "Waiting for PostgreSQL (timeout: ${startup_timeout}s)."
 
@@ -153,10 +133,6 @@ done
 
 log "PostgreSQL connection established."
 
-# ============================================================
-# 6. Initialize roles, databases and schemas
-# ============================================================
-
 log "Ensuring application roles, databases and privileges."
 
 PGOPTIONS='-c statement_timeout=60000 -c lock_timeout=10000' \
@@ -167,10 +143,6 @@ PGOPTIONS='-c statement_timeout=60000 -c lock_timeout=10000' \
 \getenv lakehouse_password LAKEHOUSE_DB_PASSWORD
 \getenv bi_password BI_DB_PASSWORD
 \getenv admin_user POSTGRES_USER
-
--- ==========================================================
--- Create application roles if they do not exist
--- ==========================================================
 
 SELECT format(
     'CREATE ROLE %I LOGIN PASSWORD %L',
@@ -191,10 +163,6 @@ WHERE NOT EXISTS (
 )
 \gexec
 
--- ==========================================================
--- Synchronize application passwords
--- ==========================================================
-
 SELECT format(
     'ALTER ROLE %I WITH LOGIN PASSWORD %L',
     v.role_name,
@@ -208,10 +176,6 @@ FROM (
         ('bi_reader', :'bi_password')
 ) AS v(role_name, role_password)
 \gexec
-
--- ==========================================================
--- Create databases if they do not exist
--- ==========================================================
 
 SELECT format(
     'CREATE DATABASE %I OWNER %I',
@@ -232,10 +196,6 @@ WHERE NOT EXISTS (
 )
 \gexec
 
--- ==========================================================
--- Database permissions
--- ==========================================================
-
 REVOKE CONNECT ON DATABASE airflow FROM PUBLIC;
 REVOKE CONNECT ON DATABASE superset FROM PUBLIC;
 REVOKE CONNECT ON DATABASE lakehouse FROM PUBLIC;
@@ -244,18 +204,10 @@ GRANT CONNECT ON DATABASE airflow TO airflow;
 GRANT CONNECT ON DATABASE superset TO superset;
 GRANT CONNECT ON DATABASE lakehouse TO lakehouse, bi_reader;
 
--- ==========================================================
--- Lakehouse schemas
--- ==========================================================
-
 \connect lakehouse
 
 CREATE SCHEMA IF NOT EXISTS demo AUTHORIZATION lakehouse;
 CREATE SCHEMA IF NOT EXISTS gold AUTHORIZATION lakehouse;
-
--- ==========================================================
--- BI reader permissions
--- ==========================================================
 
 GRANT USAGE ON SCHEMA demo, gold TO bi_reader;
 
@@ -272,17 +224,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE lakehouse IN SCHEMA gold
 
 SQL
 
-# ============================================================
-# 7. Mark PostgreSQL as ready
-# ============================================================
-
 touch -- "$ready_file"
 
 log "PostgreSQL bootstrap completed."
 log "PostgreSQL is ready."
-
-# ============================================================
-# 8. Keep PostgreSQL running
-# ============================================================
 
 wait "$postgres_pid"

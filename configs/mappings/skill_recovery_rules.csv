@@ -1,0 +1,25 @@
+﻿skill_type,fragment,phrase,canonical_name,unmatched_policy
+SOFT_SKILL,giao,giao tiếp,Giao Tiếp,QUARANTINE
+SOFT_SKILL,giải quyết vấn,giải quyết vấn đề,Giải Quyết Vấn Đề,QUARANTINE
+HARD_SKILL,bán,bán chéo,Bán Chéo,QUARANTINE
+HARD_SKILL,chéo,bán chéo,Bán Chéo,QUARANTINE
+HARD_SKILL,bán,bán tour,Bán Tour,QUARANTINE
+HARD_SKILL,bán,bán lẻ,Bán Lẻ,QUARANTINE
+HARD_SKILL,bán,bán hàng,Bán Hàng,QUARANTINE
+HARD_SKILL,chéo/bán,bán chéo/bán thêm,Bán Chéo,QUARANTINE
+HARD_SKILL,chéo/bán,bán chéo/bán thêm,Bán Thêm,QUARANTINE
+HARD_SKILL,phát,phát triển khách hàng mới,Phát Triển Khách Hàng Mới,KEEP_REVIEW
+HARD_SKILL,phát,phát triển khách hàng,Phát Triển Khách Hàng,KEEP_REVIEW
+HARD_SKILL,thuật,kỹ thuật phân tích báo cáo tài chính,Phân Tích Báo Cáo Tài Chính,KEEP_REVIEW
+SOFT_SKILL,làm,làm việc độc lập,Làm Việc Độc Lập,KEEP_REVIEW
+SOFT_SKILL,làm,làm việc nhóm,Làm Việc Nhóm,KEEP_REVIEW
+SOFT_SKILL,làm,làm việc theo nhóm,Làm Việc Nhóm,KEEP_REVIEW
+SOFT_SKILL,xử lý vấn,xử lý vấn đề,Xử Lý Vấn Đề,KEEP_REVIEW
+SOFT_SKILL,nhóm,làm việc nhóm,Làm Việc Nhóm,KEEP_REVIEW
+SOFT_SKILL,nhóm,quản lý nhóm,Quản Lý Nhóm,KEEP_REVIEW
+HARD_SKILL,mắc,giải đáp thắc mắc,Giải Đáp Thắc Mắc,KEEP_REVIEW
+HARD_SKILL,mắc,giải quyết thắc mắc,Giải Quyết Thắc Mắc,KEEP_REVIEW
+SOFT_SKILL,sáng,sáng tạo,Sáng Tạo,KEEP_REVIEW
+HARD_SKILL,nghiệp,nghiệp vụ kế toán,Nghiệp Vụ Kế Toán,KEEP_REVIEW
+SOFT_SKILL,đàm,đàm phán,Đàm Phán,KEEP_REVIEW
+HARD_SKILL,thầu,đấu thầu,Đấu Thầu,KEEP_REVIEW
