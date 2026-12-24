@@ -1,10 +1,3 @@
-"""Publication contracts, immutable receipts and JSON control artifacts.
-
-No Spark, boto3, Trino or Airflow imports/IO on module import. A receipt is
-written only AFTER source Gold DQ passes. Original Delta versions must remain
-readable until the publisher snapshots them; never mark a task successful on
-receipt write failure. Object keys are immutable; use a new batch ID to revise.
-"""
 from __future__ import annotations
 
 from datetime import date
@@ -99,8 +92,6 @@ class JsonStore:
         if len(data)>2*1024*1024:raise ValueError('Control artifact exceeds 2 MiB')
         canonical=self._key(key)
         if self.client is None:
-            # Write a private complete file, then publish via an exclusive hard
-            # link. A reader never observes a half-written JSON file.
             import tempfile
             path=self.local/canonical;path.parent.mkdir(parents=True,exist_ok=True)
             fd,tmp=tempfile.mkstemp(dir=path.parent)
@@ -224,7 +215,6 @@ def select_sources(plan,store,previous=None):
 
 
 def schema_hash(frame):
-    # Field order/types are contractual; nullability may be relaxed on Delta IO.
     return digest([(f.name,f.dataType.jsonValue()) for f in frame.schema])
 
 

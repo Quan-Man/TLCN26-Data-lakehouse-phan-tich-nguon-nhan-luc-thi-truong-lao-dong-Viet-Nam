@@ -1,4 +1,3 @@
-"""Normalize the 18 raw Delta tables; no fabricated values or provenance."""
 import os, re, csv, hashlib, unicodedata
 from pyspark.sql import SparkSession, functions as F, types as T
 from decimal import Decimal, InvalidOperation, localcontext
@@ -54,7 +53,6 @@ def key(*x): return hashlib.sha256('|'.join(map(str,x)).encode()).hexdigest()
 def category(kind,name):
     n=norm(name)
     if n in ('tong so','tong cong','all'): return 'ALL'
-    # Normalize spelling and punctuation only, never merge distinct aggregate categories.
     n=re.sub(r'[^a-z0-9]+',' ',n).strip()
     if kind=='IND' and n.startswith('hoat dong lam thue cac cong viec trong cac ho gia dinh'): n='hoat dong lam thue ho gia dinh'
     return kind+'_'+key(n)[:24]

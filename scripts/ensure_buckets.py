@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Ensure the Bronze, Silver, and Gold buckets exist in the configured S3 service."""
 from __future__ import annotations
 
 import os

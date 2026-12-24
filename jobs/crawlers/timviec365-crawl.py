@@ -8,15 +8,11 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 from jobs.common.job_parquet import BronzeSink
-
-# CẤU HÌNH CHUNG
 BASE_URL = "https://timviec365.vn"
 
 MAX_RETRIES = 3
 PAGE_TIMEOUT = 30000  # 30 seconds
 CONCURRENCY = 10
-
-# DANH SÁCH DANH MỤC CẦN CRAWL: 8
 CATEGORIES = [
     {
         "category_name": "Điện - Điện tử",
@@ -239,15 +235,11 @@ CATEGORIES = [
         ),
     },
 ]
-
-# TẠO URL
 def build_page_url(category,page_number):
     if page_number == 1:
         return category["base_url"]
 
     return category["page_url_template"].format(page=page_number)
-
-# TEXT HELPERS
 def clean_text(text):
     if not text:
         return ""
@@ -267,8 +259,6 @@ def clean_multiline_text(text):
             lines.append(line)
 
     return "\n".join(lines)
-
-# LẤY TEXT AN TOÀN
 async def get_text(locator, multiline=False):
     try:
         if await locator.count() == 0:
@@ -283,26 +273,18 @@ async def get_text(locator, multiline=False):
 
     except Exception:
         return ""
-
-# LẤY TRANG CUỐI ĐỂ XÁC ĐỊNH SỐ TRANG CẦN CRAWL
 async def get_last_page(page) -> int:
     try:
         pagination_links = page.locator("li.pagi_pre_all a.link_page")
         count = await pagination_links.count()
-
-        # Không có pagination
         if count == 0:
             print("Không có pagination.")
             print("last_page = 1")
             return 1
 
         page_numbers = set()
-
-        # DUYỆT CÁC LINK
         for i in range(count):
             link = pagination_links.nth(i)
-
-            # TEXT
             try:
                 text = (await link.inner_text()).strip()
 
@@ -311,8 +293,6 @@ async def get_last_page(page) -> int:
 
             if text.isdigit():
                 page_numbers.add(int(text))
-
-            # HREF
             try:
                 href = await link.get_attribute("href")
 
@@ -335,48 +315,29 @@ async def get_last_page(page) -> int:
     except Exception as e:
         print(f"get_last_page error: {e}")
         return 1
-
-# GET JOB CARDS
 async def get_job_cards(page):
     selector = ("div.item_vl[data-newid]")
     cards = page.locator(selector)
     count = await cards.count()
     return cards, count
-
-# PARSE JOB CARD
 async def parse_job_card(card, category):
     try:
-        # JOB ID
         job_id = await card.get_attribute("data-newid")
 
         if not job_id:
             return None
-
-        # TITLE
         title_locator = card.locator("h2.box_title_new a.title_new")
         job_title = await get_text(title_locator)
-
-        # URL
         href = await title_locator.get_attribute("href")
 
         if not href:
             return None
 
         job_url = urljoin(BASE_URL, href)
-
-        # COMPANY
         company = await get_text(card.locator("a.name_com"))
-
-        # LOCATION
         location = await get_text(card.locator(".job_city"))
-
-        # SALARY
         salary = await get_text(card.locator(".job_money"))
-
-        # EXPERIENCE
         experience = await get_text(card.locator(".item_catenew_exp"))
- 
-        # expiration_date
         expiration_date = await get_text(card.locator(".job_time"))
 
         return {
@@ -394,8 +355,6 @@ async def parse_job_card(card, category):
     except Exception as e:
         print(f"Parse card error: {e}")
         return None
-
-# DETAIL: LẤY THÔNG TIN THEO TITLE
 async def get_detail_value(page, title):
     try:    
         items = page.locator("div.itemDetailInfo_center")
@@ -412,8 +371,6 @@ async def get_detail_value(page, title):
         pass
 
     return ""
-
-# DETAIL: SECTION
 async def get_detail_section(page, section_title):
     try:
         sections = page.locator("div.itemInfoSpecific")
@@ -438,8 +395,6 @@ async def get_detail_section(page, section_title):
         pass
 
     return ""
-
-# DETAIL: JOB INFORMATION
 async def get_job_information(page):
     result = {}
     try:
@@ -464,16 +419,12 @@ async def get_job_information(page):
         pass
 
     return result
-
-# CRAWL DETAIL
 async def crawl_job_detail(context, job_basic, crawled_at):
     job_url = job_basic["job_url"]
 
     page = await context.new_page()
     page.set_default_timeout(PAGE_TIMEOUT)
     success = False
-
-    # RETRY
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             await page.goto(
@@ -492,8 +443,6 @@ async def crawl_job_detail(context, job_basic, crawled_at):
             except PlaywrightTimeoutError:
                 print(f"[ERROR] Không thấy tiêu đề job {attempt}/{MAX_RETRIES}")
                 continue
-            
-            # CHECK DETAIL
             if (await page.locator("h1.titleNew").count() == 0):
                 print(f"[ERROR] Không thấy detail {attempt}/{MAX_RETRIES}")
                 continue
@@ -506,56 +455,35 @@ async def crawl_job_detail(context, job_basic, crawled_at):
 
         except Exception as e:
             print(f"[ERROR] Error {attempt}/{MAX_RETRIES}: {e}")
-
-    # DETAIL FAILED
     if not success:
         await page.close()
         return None
 
     try:
-        # TITLE
         job_title = await get_text(page.locator("h1.titleNew"))
 
         if not job_title:
             job_title = job_basic["job_title"]
-
-        # SALARY
         salary = await get_detail_value(page,"Mức lương")
 
         if not salary:
             salary = job_basic["salary"]
-
-        # LOCATION
         location = await get_detail_value(page, "Địa điểm")
 
         if not location:
             location = job_basic["location"]
-
-        # expiration_date
         expiration_date = await get_detail_value(page, "Hạn nộp")
 
         if not expiration_date:
             expiration_date = job_basic["expiration_date"]
-
-        # EXPERIENCE
         experience = await get_detail_value(page, "Kinh nghiệm")
 
         if not experience:
             experience = job_basic["experience"]
-
-        # DESCRIPTION
         description = await get_detail_section(page, "Mô tả công việc")
-
-        # REQUIREMENTS
         requirements = await get_detail_section(page, "Yêu cầu")
-
-        # JOB INFORMATION
         job_information = (await get_job_information(page))
-
-        # SKILLS
         skills = []
-
-        # SUMMARY
         job = {
             "category_name": job_basic["category_name"],
             "job_id":job_basic["job_id"],
@@ -601,8 +529,6 @@ async def crawl_job_detail_task(context, job_basic, crawled_at, semaphore, index
         except Exception as e:
             print(f"[DETAIL ERROR] {job_basic['job_id']}: {e}")
             return None
-
-# CRAWL ONE CATEGORY PAGE
 async def crawl_category_page(page, category, page_number):
     page_url = build_page_url(category, page_number)
     success = False
@@ -614,8 +540,6 @@ async def crawl_category_page(page, category, page_number):
                 wait_until="domcontentloaded",
                 timeout=PAGE_TIMEOUT
             )
-
-            # CHỜ JOB CARD
             await page.locator(
                 "div.item_vl[data-newid]"
             ).first.wait_for(
@@ -634,15 +558,11 @@ async def crawl_category_page(page, category, page_number):
 
     if not success:
         return 0, 0, []
-
-    # GET CARDS
     cards, card_count = (await get_job_cards(page))
 
     if card_count == 0:
         print("Không có job trên trang.")
         return 0, 0, []
-
-    # PARSE
     jobs = []
 
     for i in range(card_count):
@@ -661,14 +581,11 @@ async def crawl_category_page(page, category, page_number):
     return (card_count, len(jobs), jobs)
 
 async def main():
-    # TIMESTAMP
     crawled_at = (
         datetime.now()
         .astimezone()
         .isoformat()
     )
-
-    # PLAYWRIGHT
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
         context = await browser.new_context(
@@ -692,8 +609,6 @@ async def main():
         semaphore = asyncio.Semaphore(CONCURRENCY)
         collected = 0
         category_statistics = {}
-
-        # CRAWL CATEGORY
         for category in CATEGORIES:
             category_name = (category["category_name"])
             print(category_name)
@@ -736,8 +651,6 @@ async def main():
                 continue
 
             last_page = await get_last_page(listing_page)
-
-            # CRAWL PAGE 1 to LAST PAGE
             category_jobs = 0
             pages_crawled = 0
 
@@ -751,8 +664,6 @@ async def main():
                     category,
                     page_number
                 )
-
-                # PAGE EMPTY
                 if job_count == 0:
                     print(f"[ERROR] Page {page_number} không có job.")
                     continue
@@ -785,8 +696,6 @@ async def main():
 
         await asyncio.to_thread(sink.flush)
         print(f"Total observations: {collected}")
-
-        # FINAL
         print(f"{len(CATEGORIES)} danh mục")
         print(f"Output: s3://{sink.bucket}/{sink.prefix}")
 

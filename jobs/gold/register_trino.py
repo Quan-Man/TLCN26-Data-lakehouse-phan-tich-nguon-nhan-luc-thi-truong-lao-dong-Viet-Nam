@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
 import argparse
@@ -109,7 +108,6 @@ def build_plan(config=None, *, domains=None, catalog=None, roots=None, schemas=N
         item = overrides.get(group+'.'+name, {})
         path = item if isinstance(item, str) else item.get('path')
         return trino_location(path or resolved_roots[group]+'/'+name)
-    # These builder env vars can otherwise make Education consume a different calendar/location.
     if 'education' in selected:
         for variable, name in [('GOLD_DATE_PATH', 'dim_date'), ('GOLD_LOCATION_PATH', 'dim_location')]:
             if os.getenv(variable) and trino_location(os.environ[variable]) != table_path('shared', name):
@@ -166,7 +164,6 @@ class TrinoSQL:
     @staticmethod
     def continuation(uri):
         url = urlsplit(uri)
-        # Poll the configured coordinator, including when its advertised hostname differs.
         if (url.scheme not in ('http', 'https') or not url.netloc or url.fragment
                 or not url.path.startswith('/v1/statement/')
                 or any(p in ('.', '..') for p in url.path.split('/'))):
@@ -174,7 +171,6 @@ class TrinoSQL:
         return url.path + ('?'+url.query if url.query else '')
 
     def request(self, method, target, body, timeout):
-        # Fresh connection bounds each socket timeout and allows recovery after a failed response.
         self.close()
         if self.scheme == 'https':
             self.connection = HTTPSConnection(self.host, self.port, timeout=timeout, context=self.context)
@@ -198,7 +194,6 @@ class TrinoSQL:
                     raise TimeoutError('Trino query exceeded TRINO_QUERY_TIMEOUT')
                 status, retry_after, content = self.request(method, target, body, min(remaining, self.request_timeout))
                 if status in (429, 502, 503, 504) and method == 'GET':
-                    # A POST with an uncertain outcome is never blindly replayed.
                     try:
                         delay = max(0.05, min(5.0, float(retry_after or '0.1')))
                     except ValueError:
@@ -258,7 +253,6 @@ def existing_table(table, query):
 def register_all(plan, schema_roots, query, *, count_rows=False, report=None):
     report = report if report is not None else {}
     report['tables'] = []
-    # Detect wrong paths or views across all existing targets before adding any new ones.
     existing = {table.label: existing_table(table, query) for table in plan}
     created_schemas = set()
     for table in plan:
@@ -276,8 +270,6 @@ def register_all(plan, schema_roots, query, *, count_rows=False, report=None):
                       f'schema_name => {sql_literal(table.schema)}, table_name => {sql_literal(table.name)}, '
                       f'table_location => {sql_literal(table.location)})')
             except Exception as original:
-                # A second registrar may have created the same table after preflight.
-                # Swallow only the original error if a fully checked matching table now exists.
                 try:
                     recovered = existing_table(table, query)
                 except Exception:
@@ -287,7 +279,6 @@ def register_all(plan, schema_roots, query, *, count_rows=False, report=None):
                 result['action'] = 'existing_after_race'
         flush(table, query)
         check_location(table, query)
-        # Empty tables are valid: this query may return zero rows.
         query('SELECT 1 FROM '+table.sql_name+' LIMIT 1')
         history_name = qualified(table.catalog, table.schema) + '."' + table.name + '$history"'
         history = query(f'SELECT version FROM {history_name} ORDER BY version DESC LIMIT 1')

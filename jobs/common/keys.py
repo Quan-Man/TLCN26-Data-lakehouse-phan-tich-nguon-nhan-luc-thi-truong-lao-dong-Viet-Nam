@@ -1,4 +1,3 @@
-"""Stable entity, SCD-version, and content keys with collision checks."""
 from __future__ import annotations
 
 from datetime import date, datetime

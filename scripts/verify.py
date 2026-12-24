@@ -1,4 +1,3 @@
-"""Validate Compose and run the synthetic integration check on a Docker host."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,9 +17,7 @@ def main():
         sys.exit("Missing .env. Run python scripts/setup_env.py first.")
     run("docker", "compose", "config", "--quiet")
     run("docker", "compose", "ps", "--all")
-    # Run this only after up --build has finished and while the DAG is idle.
     run("docker", "compose", "--profile", "tools", "run", "--rm", "spark-job")
-    # A second run checks overwrite/idempotent behavior for the demo snapshot.
     run("docker", "compose", "--profile", "tools", "run", "--rm", "spark-job")
     run("docker", "compose", "exec", "-T", "airflow-scheduler",
         "airflow", "dags", "list-import-errors")

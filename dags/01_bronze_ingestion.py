@@ -5,7 +5,6 @@ import pendulum
 from airflow import DAG
 from airflow.operators.bash import BashOperator
 
-# CONFIGURATION
 LOCAL_TZ = pendulum.timezone("Asia/Ho_Chi_Minh")
 
 default_args = {
@@ -25,7 +24,6 @@ with DAG(
     max_active_runs=1,
 ) as dag:
 
-    # JOBS BRONZE
     load_job_postings = BashOperator(
         task_id="load_job_postings",
         bash_command=(
@@ -34,7 +32,6 @@ with DAG(
         ),
     )
 
-    # EDUCATION BRONZE
     load_university_admissions_task = BashOperator(
         task_id="load_university_admissions",
         bash_command=(
@@ -55,7 +52,6 @@ with DAG(
         ),
     )
 
-    # ECONOMY BRONZE
     load_economic_labour_task = BashOperator(
         task_id="load_economic_labour",
         bash_command=(
@@ -71,7 +67,6 @@ with DAG(
         append_env=True,
     )
 
-    # DEPENDENCIES
     (
         load_job_postings
         >> [

@@ -58,9 +58,6 @@ def put_table(client, bucket, key, rows, schema, metadata=None):
 def scalar(value):
     if value is None or isinstance(value, str): return value
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
-
-
-# Each source has its own sequential namespace. Do not delete or overwrite raw objects.
 PART_PATTERN = re.compile(r'part-(\d{8,})\.parquet')
 SOURCE_PATTERN = re.compile(r'[a-z0-9][a-z0-9_-]*')
 RESERVED_SOURCES = {'raw', 'metadata'}
@@ -103,12 +100,10 @@ def parse_bronze_key(key, prefix):
     if not key.startswith(start):
         return None
     parts = key[len(start):].split('/')
-    # New layout: job_posting/<source>/part-00000000.parquet
     if len(parts) == 2 and PART_PATTERN.fullmatch(parts[1]):
         source = parts[0]
         if SOURCE_PATTERN.fullmatch(source) and source not in RESERVED_SOURCES:
             return source, ''
-    # Legacy layout: continue discovering existing raw/source/.../run_id=.../*.parquet.
     if len(parts) >= 3 and parts[0] == 'raw' and parts[-1].endswith('.parquet'):
         run = next((p.split('=', 1)[1] for p in parts if p.startswith('run_id=')), '')
         return parts[1], run
@@ -116,7 +111,6 @@ def parse_bronze_key(key, prefix):
 
 
 def object_run_id(client, bucket, key):
-    # New objects carry run-id as user metadata, so discovery does not download Parquet.
     metadata = client.stat_object(bucket, key).metadata or {}
     for name, value in metadata.items():
         if str(name).lower() in {'x-amz-meta-run-id', 'run-id'}:
@@ -140,7 +134,6 @@ class BronzeSink:
         self.part = next_part(self.client, self.bucket, self.prefix)
 
     def add(self, record):
-        # Preserve every observation, including identical IDs and repeated skills.
         row = {k: scalar(record.get(k)) for k in RAW_FIELDS}
         skills = record.get('skills')
         row['skills'] = [scalar(x) for x in skills] if isinstance(skills, list) else None

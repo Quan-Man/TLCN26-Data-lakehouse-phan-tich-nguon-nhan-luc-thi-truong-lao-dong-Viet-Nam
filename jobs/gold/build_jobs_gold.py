@@ -217,7 +217,6 @@ def prepare_jobs(frame):
         fail_if(frame, clean(F.col(column)).isNotNull() & F.col('_parsed').isNull(),
                 f'{column}: invalid/overflowing numeric Silver value')
         frame = frame.drop(column).withColumnRenamed('_parsed', column)
-    # The status is authoritative for disclosed vs negotiable salary.
     for column in ('salary_min_vnd', 'salary_max_vnd', 'salary_midpoint_vnd'):
         frame = frame.withColumn(column, F.when(F.col('salary_status').isin(*NEGOTIABLE),
             F.lit(None).cast('decimal(20,2)')).otherwise(F.col(column)))
@@ -231,7 +230,6 @@ def prepare_jobs(frame):
         hi = 'salary_max_vnd' if prefix == 'salary' else 'experience_max_years'
         fail_if(frame, (F.col(lo) < 0) | (F.col(hi) < 0) | (F.col(lo) > F.col(hi)),
                 f'{prefix}: negative or reversed bounds')
-    # Compute midpoint only from a full interval, never from a one-sided bound.
     frame = frame.withColumn('salary_midpoint_vnd',
         F.when(F.col('salary_min_vnd').isNotNull() & F.col('salary_max_vnd').isNotNull(),
                ((F.col('salary_min_vnd') + F.col('salary_max_vnd')) / 2).cast('decimal(20,2)')))
@@ -257,7 +255,6 @@ def activity_columns(frame, reference_date):
     from pyspark.sql import functions as F
     status = token(F.col('record_status'))
     ref = F.lit(reference_date).cast('date')
-    # No missing-date sentinel. Expiry is inclusive: expiry == reference is valid.
     reason = (F.when(status.isin(*CLOSED_STATUSES), 'SOURCE_CLOSED')
         .when(F.col('expiration_date') < ref, 'EXPIRED_BY_DATE')
         .when(F.col('posted_date') > ref, 'NOT_YET_POSTED')
@@ -383,16 +380,12 @@ def build_fact(spark, jobs, skills, dimensions, company_dimension, reference_dat
         jobs = lookup(jobs, dimensions[name], shared.SPECS[name], identity, '_lookup_date', f'{name}_key')
     jobs = lookup(jobs, company_dimension, COMPANY, 'company_id', '_lookup_date', 'company_key')
     jobs = jobs.withColumn('dimension_date_policy', F.lit(dimension_date_policy))
-    # UTC load time is changed only when a row's business state changes at merge.
     jobs = jobs.withColumn('loaded_at', F.lit(datetime.now(timezone.utc)).cast('timestamp'))
     columns = ['job_fact_key', 'job_id', 'posted_date_key', 'expiration_date_key', *FK_COLUMNS,
         'source_name', 'job_title', 'education_level',
-        # 'job_level', 'employment_type', 'working_model',
         *NUMBER_COLUMNS, 'has_salary', 'reference_date',
-        # 'is_remote', 'is_active', 'skill_count',
         'skill_count_as_of', 'dimension_date_policy', 'activity_status', 'seen_in_silver',
         'record_status', 'posted_date', 'expiration_date', 'company_id', 'primary_location_id',
-        # 'industry_id', 'occupation_id', 'salary_status',
         'source_url', 'loaded_at']
     return jobs.select(*columns), retained_count
 
@@ -464,8 +457,6 @@ def reconcile_skill_fact(fact_jobs, fact_skills, silver_skills, dim_skill):
         mismatch = ' OR '.join([*(f'NOT (s.`{c}` <=> j.`{c}`)' for c in context), *(['NOT (s.date_key <=> j.posted_date_key)'] if 'date_key' in fact_skills.columns and 'posted_date_key' in fact_jobs.columns else [])])
         if joined.where(mismatch).limit(1).count():
             raise ValueError('fact_job_skill context keys differ from parent fact')
-    # The child can carry raw IDs for audit. Avoid two ambiguous skill_id
-    # columns, and verify those IDs rather than trusting duplicated metadata.
     child = (fact_skills.withColumnRenamed('skill_id', '_evidence_skill_id')
              if 'skill_id' in fact_skills.columns else fact_skills)
     linked = child.join(dim_skill.select('skill_key', 'skill_id'), 'skill_key', 'inner')
@@ -477,8 +468,6 @@ def reconcile_skill_fact(fact_jobs, fact_skills, silver_skills, dim_skill):
         fail_if(identities, ~F.col('s.job_id').eqNullSafe(F.col('j.job_id')),
                 'fact_job_skill raw job_id differs from its parent key')
     unique(linked, ['job_fact_key', 'skill_id'], 'fact_job_skill (multiple versions of same skill)')
-    # Exact-set check for jobs represented in this Silver snapshot. Retained
-    # absent jobs keep the previously published skill set and its reference date.
     seen = fact_jobs.where(F.col('seen_in_silver')).select('job_id', 'job_fact_key')
     checked_silver = prepare_skills(silver_skills)
     if checked_silver.join(fact_jobs.select('job_id'), 'job_id', 'left_anti').limit(1).count():
@@ -574,12 +563,10 @@ def build_jobs_gold(spark=None, *, silver_root=None, shared_root=None, gold_root
             fail_if(identity_check, ~F.col('s.source_name').eqNullSafe(F.col('t.source_name')),
                     'job_id reused across source_name values; fix the global Silver ID')
         validate_fact(cached, dimensions, company_dimension)
-        # Preflight skill coverage before writing any Gold table.
         evidence = prepare_skills(skills).join(cached.select('job_id', 'posted_date', 'reference_date', 'seen_in_silver'), 'job_id', 'inner').where(F.col('seen_in_silver'))
         evidence = evidence.withColumn('_skill_date', F.col('posted_date' if dimension_date_policy == 'posted' else 'reference_date'))
         coverage = lookup(evidence, skill_dimension, skill_spec, 'skill_id', '_skill_date', 'skill_key')
         fail_if(coverage, F.col('skill_key') == '0', 'Unresolved skill ID/effective date; fix skill catalog before Gold writes')
-        # Verify retained historical evidence against the proposed dimension.
         child_path = f'{gold_root}/fact_job_skill'
         prior_child = compatible_fact(spark, child_path, None)
         retained = cached.where(~F.col('seen_in_silver'))

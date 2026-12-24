@@ -18,7 +18,6 @@ PAIR = ['job_fact_key', 'skill_key']
 EVIDENCE = ('job_id', 'skill_id', 'required_level', 'years_required', 'confidence_score')
 PAIR_IDENTITIES = ('job_id', 'skill_id')
 CONTEXT = {'date_key': 'posted_date_key', 'location_key': 'location_key'}
-# 'occupation_key' and 'industry_key' are disabled on fact_job_posting.
 
 
 def fact_schema():
@@ -183,7 +182,6 @@ def desired_snapshot(spark, evidence, parent, dim_skill, old_child):
             raise ValueError('Retained parents exist but no prior fact_job_skill; cannot reconstruct old evidence')
         base = fresh
     else:
-        # Orphans in a prior child table require repair, not an implicit delete.
         jobs.unique(old_child, PAIR, 'prior fact_job_skill')
         jobs.unique(old_child, ['job_id', 'skill_id'], 'prior fact_job_skill business grain')
         if old_child.join(parent.select('job_fact_key'), 'job_fact_key', 'left_anti').limit(1).count():
@@ -191,7 +189,6 @@ def desired_snapshot(spark, evidence, parent, dim_skill, old_child):
         validate_child(old_child.join(retained.select('job_fact_key'), 'job_fact_key', 'inner'), parent, dim_skill, check_context=False)
         prior = old_child.join(retained.select('job_fact_key'), 'job_fact_key', 'inner').select(*PAIR_IDENTITIES)
         base = fresh.unionByName(prior)
-    # Join every row to the parent once; primary location and date are not re-inferred.
     contextual = base.alias('e').join(parent.alias('p'), F.col('e.job_id') == F.col('p.job_id'), 'inner')
     contextual = contextual.select(*[F.col(f'e.{c}').alias(c) for c in PAIR_IDENTITIES],
         F.col('p.job_fact_key'), F.col('p.posted_date_key').alias('date_key'),
@@ -220,7 +217,6 @@ def change_counts(desired, old):
 def synchronize(spark, path, desired, old, changes):
     from delta.tables import DeltaTable
     if old is None:
-        # Create an empty typed Delta table too, so a no-skills snapshot is explicit.
         desired.write.format('delta').mode('errorifexists').save(path)
         return True
     if not any(changes.values()):
@@ -296,8 +292,6 @@ def build_fact_job_skill(spark=None, *, silver_root=None, shared_root=None, gold
         changes = change_counts(desired, old)
         written = False
         if not dry_run:
-            # Detect known upstream/target changes before committing. Orchestration
-            # still must serialize writers: this is not a distributed lock.
             if jobs.resolve_silver_snapshot(spark, silver_root) != snapshot_root:
                 raise RuntimeError('Silver snapshot changed during preflight; retry batch')
             for input_path, version in pinned.items():

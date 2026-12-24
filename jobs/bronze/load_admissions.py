@@ -10,24 +10,11 @@ from airflow.operators.python import PythonOperator
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-
-# =========================================================
-# 1. CONFIGURATION
-# =========================================================
-
 RAW_DIR = Path("/opt/airflow/data/education")
-
-BRONZE_ADMISSIONS = (
-    "s3a://bronze/education/university_admissions"
-)
-
-BRONZE_DATES = (
-    "s3a://bronze/education/admission_dates"
-)
-
+BRONZE_ADMISSIONS = ("s3a://bronze/education/university_admissions")
+BRONZE_DATES = ("s3a://bronze/education/admission_dates")
 YEARS = range(2019, 2027)
 
-# Tên cột đúng theo file CSV thực tế
 ADMISSION_COLUMNS = [
     "university_code",
     "university_name",
@@ -55,7 +42,6 @@ DATE_COLUMNS = [
     "announcement_date",
 ]
 
-# Mapping CSV -> Bronze theo ERD
 ADMISSION_MAPPING = {
     "university_code": "university_code_raw",
     "university_name": "university_name_raw",
@@ -82,11 +68,6 @@ DATE_MAPPING = {
     "admission_year": "admission_year_raw",
     "announcement_date": "announcement_date_raw",
 }
-
-
-# =========================================================
-# 2. SPARK SESSION
-# =========================================================
 
 def get_spark():
 
@@ -135,11 +116,6 @@ def get_spark():
         .getOrCreate()
     )
 
-
-# =========================================================
-# 3. CSV READER
-# =========================================================
-
 def read_raw_csv(spark, file_path, expected_columns):
 
     if not file_path.is_file():
@@ -155,8 +131,6 @@ def read_raw_csv(spark, file_path, expected_columns):
         .option("mode", "FAILFAST")
         .csv(str(file_path))
     )
-
-    # Không cho phép thiếu hoặc thừa cột
     if df.columns != expected_columns:
         raise ValueError(
             f"Invalid columns in {file_path.name}\n"
@@ -166,23 +140,13 @@ def read_raw_csv(spark, file_path, expected_columns):
 
     return df
 
-
-# =========================================================
-# 4. ADD BRONZE METADATA
-# =========================================================
-
 def prepare_bronze(df, mapping, source_file, batch_id):
-
-    # Đổi tên cột theo thiết kế Bronze
     df = df.select(
         *[
             F.col(source).alias(target)
             for source, target in mapping.items()
         ]
     )
-
-    # raw_id là ID kỹ thuật của bản ghi trong lần nạp
-    # Full overwrite: ID có thể thay đổi giữa các lần chạy
     df = df.withColumn(
         "raw_id",
         F.sha2(
@@ -217,11 +181,6 @@ def prepare_bronze(df, mapping, source_file, batch_id):
         "source_file"
     )
 
-
-# =========================================================
-# 5. TASK 1: UNIVERSITY ADMISSIONS
-# =========================================================
-
 def load_university_admissions(**context):
 
     spark = get_spark()
@@ -253,8 +212,6 @@ def load_university_admissions(**context):
             )
 
             frames.append(df)
-
-        # Gộp 8 năm vào một bảng Bronze
         df_bronze = frames[0]
 
         for df in frames[1:]:
@@ -283,11 +240,6 @@ def load_university_admissions(**context):
 
     finally:
         spark.stop()
-
-
-# =========================================================
-# 6. TASK 2: ADMISSION DATES
-# =========================================================
 
 def load_admission_dates(**context):
 
@@ -336,9 +288,4 @@ def load_admission_dates(**context):
 
     finally:
         spark.stop()
-
-
-# =========================================================
-# 7. AIRFLOW DAG
-# =========================================================
 

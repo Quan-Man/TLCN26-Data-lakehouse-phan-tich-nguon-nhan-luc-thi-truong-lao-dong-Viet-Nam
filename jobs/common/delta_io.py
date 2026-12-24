@@ -1,4 +1,3 @@
-"""Catalog-governed Delta reads and writes with explicit, table-specific policies."""
 from __future__ import annotations
 
 from datetime import date, datetime

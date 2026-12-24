@@ -1,4 +1,3 @@
-"""Compare Trino's registered Delta tables with configs/tables.yml."""
 from __future__ import annotations
 
 import sys

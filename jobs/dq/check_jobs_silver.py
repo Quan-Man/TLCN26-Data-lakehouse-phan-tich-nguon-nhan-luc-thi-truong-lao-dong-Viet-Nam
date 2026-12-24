@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
 import argparse
@@ -103,7 +102,6 @@ class Store:
                 raise ValueError('Missing MinIO credentials in environment')
             self.client = Minio(parsed.netloc, access_key=access, secret_key=secret, secure=secure)
         elif url.scheme and url.scheme != 'file':
-            # A Windows drive letter is a local path, not a remote scheme.
             if not re.match(r'^[A-Za-z]:[\\/]', self.root):
                 raise ValueError('Use a local path, s3:// or s3a://')
         if self.client is None:
@@ -267,7 +265,6 @@ def spark_schema(value):
     if value.get('type') == 'struct':
         result = StructType.fromJson(normalize_spark_json(value))
     else:
-        # Compact producer schema.json: {column: "string!", ...}.
         fields = []
         for name, spec in value.items():
             if not isinstance(spec, str):
@@ -411,7 +408,6 @@ def read_table(spark, path, schema):
     from pyspark.sql import types as T
     if path.suffix == '.parquet':
         return spark.read.parquet(str(path))
-    # Input rows remain nullable so DQ reports NULLs rather than crashing the JVM.
     relaxed = T.StructType([T.StructField(f.name, f.dataType, True) for f in schema])
     relaxed.add('_dq_parse_errors', T.ArrayType(T.StringType()), False)
     text = spark.read.text(str(path))
@@ -504,7 +500,6 @@ def row_rules(frame, schemas, processed_at, table, issues):
             add('SKILL_TYPE', ~F.col('skill_type').isin('HARD_SKILL', 'SOFT_SKILL'))
             identity = F.udf(lambda typ, name: hashlib.sha256(canonical(['ner-skill-v1', typ, unicodedata.normalize('NFC', name.casefold())]).encode('utf-8')).hexdigest() if typ and name else None, T.StringType())
             add('SKILL_IDENTITY', ~F.col('skill_id').eqNullSafe(identity(F.col('skill_type'), F.col('skill_name'))))
-    # One aggregate action for all row-level checks, not collect() on raw data.
     counts = frame.agg(*[F.sum(F.when(cond, 1).otherwise(0)).alias('r'+str(i))
                          for i, (_, _, _, cond) in enumerate(rules)]).first()
     for i, (code, col, severity, _) in enumerate(rules):
@@ -556,7 +551,6 @@ def validate_frames(frames, contracts, frozen, references, processed_at, counts,
     locations, skills = frames['job_locations'], frames['job_skills']
     if not report['rows']['job_postings']:
         issues.add('EMPTY_JOBS', 'job_postings')
-    # Always enforce core relations, including when compact snapshot schemas lack FK metadata.
     relations = [
         ('job_postings', ['company_id'], 'silver.companies', ['company_id']),
         ('job_postings', ['primary_location_id'], 'reference.locations', ['location_id']),
@@ -665,7 +659,6 @@ def check(silver_root='s3://silver/jobs', *, schema_path=None, expected_snapshot
             frozen = load_contract(decode_json(fetch('schema.json').read_bytes()))
             metrics = decode_json(fetch('metrics.json').read_bytes())
             default_config = ROOT / 'configs/schema/job_schema.json'
-            # NLP snapshots carry a different schema from the legacy dictionary contract.
             nlp_snapshot = 'references/ner_skills.jsonl' in files
             config_path = Path(schema_path) if schema_path else default_config if default_config.is_file() and not nlp_snapshot else None
             config_bytes = config_path.read_bytes() if config_path else None
@@ -692,7 +685,6 @@ def check(silver_root='s3://silver/jobs', *, schema_path=None, expected_snapshot
                     raise ValueError(f'Unsupported reference: {name}')
                 source = Path(path).resolve(strict=True)
                 dest = work / (name + '.csv')
-                # Stage immutable bytes and recheck the external file at the end.
                 digest = hashlib.sha256()
                 with source.open('rb') as inp, dest.open('wb') as out:
                     while block := inp.read(1024*1024):
@@ -715,7 +707,6 @@ def check(silver_root='s3://silver/jobs', *, schema_path=None, expected_snapshot
                     issues.add('INVALID_SKILL_REFERENCE', name, count=frame.where(
                         F.col('skill_name').isNull() | (F.trim(F.col('skill_name')) == '') |
                         F.col('skill_type').isNull() | ~F.col('skill_type').isin('HARD_SKILL', 'SOFT_SKILL')).count())
-                    # Retain attributes for checking fact/catalog agreement.
                     references['reference.skill_attributes'] = frame
                 else:
                     frame = spark.read.option('header', True).option('inferSchema', False).option('mode', 'FAILFAST').csv(str(path))

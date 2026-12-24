@@ -47,8 +47,6 @@ class SkillNER:
                 b-=1
             if a >= b:
                 continue
-            # Restore only missing characters inside the same source word.
-            # Never cross whitespace or punctuation; reject excessive expansion.
             original_a, original_b = a, b
             while a > 0 and word_char(text[a-1]) and word_char(text[a]):
                 a -= 1
@@ -58,13 +56,10 @@ class SkillNER:
                 continue
             if (original_a - a) + (b - original_b) > original_b - original_a:
                 continue
-            # Trim sentence punctuation, not meaningful technology symbols.
-            # Preserve leading dots (e.g. .NET) and trailing +/# (C++, C#).
             while a < b and (text[a].isspace() or text[a] in ",;:!?()[]{}\"'“”‘’«»"):
                 a += 1
             while a < b and (text[b-1].isspace() or text[b-1] in ".,;:!?\"'“”‘’«»"):
                 b -= 1
-            # Remove unmatched closing brackets, but retain balanced names.
             while a < b and text[b-1] in ")]}":
                 closing = text[b-1]
                 opening = {")": "(", "]": "[", "}": "{"}[closing]
@@ -86,8 +81,6 @@ class SkillNER:
     @staticmethod
     def segments(text):
         import re
-        # Split only at line breaks or punctuation followed by whitespace.
-        # Keep internal dots in technology names and decimal versions.
         start = 0
         for match in re.finditer(r"\r?\n+|(?<=[.!?;])[^\S\r\n]+", text):
             if text[start:match.start()].strip():

@@ -1,5 +1,4 @@
-﻿"""Shared data-quality checks and JSON reporting."""
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import json
 from collections import Counter

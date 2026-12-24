@@ -1,9 +1,3 @@
--- OPTIONAL: use ONLY after confirming the deployed fact_admission follows the
--- older build_education_gold.py using quota_total_contribution and group ID.
--- Do NOT run alongside/aggregate with a separate quota-group fact. Group quota
--- is allocated to one representative admission for totals; it is NOT the quota
--- of that program/major. Compare with validated Silver quota_groups separately.
--- A group contribution of zero is not proof that its original quota was zero.
 
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_education_legacy_group_detail
 SECURITY INVOKER AS

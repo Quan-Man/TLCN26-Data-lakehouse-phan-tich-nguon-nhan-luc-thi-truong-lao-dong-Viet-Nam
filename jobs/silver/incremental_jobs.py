@@ -1,4 +1,3 @@
-"""Read only unprocessed Bronze Parquet objects; reuse existing Silver transformer."""
 from pathlib import Path
 from urllib.parse import urlsplit
 from common.job_parquet import FileTracker
@@ -13,7 +12,6 @@ def run(clean_jobs, uri, options, reprocess=False):
     client = clean_jobs.minio_client()
     output = Path(options['output_dir'])
     output.mkdir(parents=True,exist_ok=True)
-    # Shared Airflow pipeline must serialize Silver and Gold. This protects local workers.
     lock = output/'.incremental.lock'
     lock.mkdir()
     try:

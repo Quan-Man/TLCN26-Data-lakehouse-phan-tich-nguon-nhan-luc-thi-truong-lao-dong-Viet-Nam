@@ -1,5 +1,4 @@
-﻿-- Shared dimensions for the Vietnam labor-market warehouse.
-CREATE TABLE IF NOT EXISTS gold.dim_date (
+﻿CREATE TABLE IF NOT EXISTS gold.dim_date (
     date_key integer PRIMARY KEY, -- YYYYMMDD; use 0 for unknown if needed
     full_date date UNIQUE,
     day_of_month smallint CHECK (day_of_month BETWEEN 1 AND 31),

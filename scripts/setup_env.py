@@ -1,4 +1,3 @@
-"""Generate local development secrets without any third-party dependency."""
 import base64
 from pathlib import Path
 import secrets

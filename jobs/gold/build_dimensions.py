@@ -1,5 +1,4 @@
-﻿"""Build Gold dimensions from Silver job snapshots and project mappings."""
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 import csv

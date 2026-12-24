@@ -1,4 +1,3 @@
-"""Read-only reconciliation of published single-fact Economy Gold."""
 from pyspark.sql import functions as F
 from jobs.gold.build_economy_gold import spark_session, candidate, GOLD_TABLES, validate_outputs, FACT, FACT_COLUMNS
 
@@ -14,7 +13,6 @@ def check():
             cols=[c for c in b.columns if c!='loaded_at']
             if a.select(*cols).exceptAll(b.select(*cols)).limit(1).count() or b.select(*cols).exceptAll(a.select(*cols)).limit(1).count(): raise ValueError(f'{name}: differs from Silver-derived candidate')
             print(f'DQ PASS: {name}={a.count()}',flush=True)
-        # Independently verify the arithmetic and null policy on published facts.
         f=actual[FACT].join(actual['dim_economic_indicator'].select('indicator_key','indicator_type'),'indicator_key')
         v=F.col('indicator_value'); p=F.col('previous_year_value'); g=F.col('growth_rate')
         ready=v.isNotNull() & p.isNotNull() & (p!=0) & F.upper(F.col('indicator_type')).isin('COUNT','AMOUNT','AVERAGE','RATE','SHARE')

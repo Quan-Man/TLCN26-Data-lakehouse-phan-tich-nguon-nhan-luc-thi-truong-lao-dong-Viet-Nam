@@ -46,7 +46,6 @@ class ReviewSession:
         rows = self.rows()
         counts = Counter(r['split'] for r in rows if typed_approved(r))
         pending = [r for r in rows if not typed_approved(r)]
-        # AI proposals and failed proposals first; preserve file order within groups.
         pending.sort(key=lambda r: 1 if r.get('status') == 'pending' else 0)
         return {'total': len(rows), 'approved': sum(counts.values()),
                 'train': counts['train'], 'validation': counts['validation'], 'test': counts['test'],
@@ -149,8 +148,6 @@ def create_server(session, port=8765):
                     self.send_payload(200, session.approve(body))
             except Exception as exc:
                 self.handle_error(exc)
-
-    # Browser preconnects are handled in threads; session lock serializes writes.
     return ThreadingHTTPServer(('127.0.0.1', port), Handler)
 
 

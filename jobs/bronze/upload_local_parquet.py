@@ -1,9 +1,3 @@
-"""Import existing crawler Parquet into the flat Bronze Jobs layout.
-
-Run one writer per source. Input files are never modified. A repeated import
-of the same file bytes with the same batch size resumes completed parts.
-Requires jobs/common/job_parquet.py from TLCN26_bronze_flat_layout.zip.
-"""
 from __future__ import annotations
 
 import argparse
@@ -50,7 +44,6 @@ def normalized_source(value):
 
 
 def raw_payload(row, source):
-    # Native Bronze files already store the authoritative raw JSON object.
     if 'payload_json' in row:
         if not isinstance(row['payload_json'], str):
             raise ValueError('payload_json must be a non-null JSON string')
@@ -59,7 +52,6 @@ def raw_payload(row, source):
             raise ValueError('payload_json must contain a JSON object')
     else:
         payload = dict(row)
-        # Some flat exporters store an array as JSON text. Silver expects a list.
         for key in ('skills', 'skills_raw'):
             if isinstance(payload.get(key), str):
                 try:
@@ -75,7 +67,6 @@ def raw_payload(row, source):
                 raise ValueError(f'Input source {value!r} does not match --source {source}')
     if not payload.get('source_name'):
         payload['source_name'] = source
-    # JSON-compatible representation of Arrow dates/decimals, without dropping fields.
     return json.loads(json.dumps(payload, ensure_ascii=False, allow_nan=False, default=json_default))
 
 

@@ -1,6 +1,3 @@
-"""Read-only Gold Education Data Quality checks.
-Run: cd /opt/airflow && python -m jobs.dq.check_education_gold
-"""
 import os
 from pyspark.sql import functions as F
 from jobs.silver.clean_admissions import spark_session
@@ -9,7 +6,6 @@ GOLD = os.getenv('EDUCATION_GOLD_PREFIX', 's3a://gold/education').rstrip('/')
 SILVER = os.getenv('EDUCATION_SILVER_PREFIX', 's3a://silver/education').rstrip('/')
 SHARED_DATE = os.getenv('GOLD_DATE_PATH', 's3a://gold/shared/dim_date')
 SHARED_LOCATION = os.getenv('GOLD_LOCATION_PATH', 's3a://gold/shared/dim_location')
-
 
 def main():
     spark = spark_session()
@@ -51,8 +47,6 @@ def main():
         check('Fact admission_id unique', fact.groupBy('admission_id').count().filter('count > 1').limit(1).count() == 0)
         check('Shared members have NULL quota', fact.filter(F.col('quota_group_id').isNotNull() & F.col('quota').isNotNull()).limit(1).count() == 0)
         check('No negative quota contribution', fact.filter(F.col('quota_total_contribution') < 0).limit(1).count() == 0)
-
-        # For each shared group, total contribution must equal its group quota.
         actual = (fact.filter(F.col('quota_group_id').isNotNull())
                   .groupBy('quota_group_id')
                   .agg(F.sum('quota_total_contribution').alias('actual_quota')))

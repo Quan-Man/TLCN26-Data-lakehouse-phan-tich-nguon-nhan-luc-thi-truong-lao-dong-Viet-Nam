@@ -1,4 +1,3 @@
-"""Shared Unicode, null, date, numeric, and typed-column normalization."""
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -103,7 +102,6 @@ def parse_date(value, *, formats=DEFAULT_DATE_FORMATS):
     text = normalize_whitespace(value)
     if text is None:
         return None
-    # Remove only a parenthesized annotation after a complete absolute date.
     match = re.fullmatch(r"(.+?)(?:\s*\([^\n]*\))?", text)
     token = match.group(1).strip() if match else text
     for date_format in formats:

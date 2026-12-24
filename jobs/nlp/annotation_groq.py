@@ -42,7 +42,6 @@ def iter_rows(path):
 
 
 def load(path):
-    # Existing review and training interfaces still expect a list.
     return list(iter_rows(path))
 
 
@@ -153,7 +152,6 @@ def prepare(silver_path, output, limit):
                         db.execute('INSERT OR IGNORE INTO known_jobs VALUES (?)', (row['job_id'],))
                     db.commit()
                     def known(table, value):
-                        # table is one of two constant identifiers, not user input.
                         return db.execute(f'SELECT 1 FROM {table} WHERE id=?', (value,)).fetchone() is not None
                     scanned = 0
                     next_report = 10000
@@ -180,8 +178,6 @@ def prepare(silver_path, output, limit):
                             next_report += 10000
                     db.commit()
                     print(f'Scanned: {scanned:,} Silver rows. Selecting samples...', flush=True)
-                    # Indexed cursors preserve deterministic round-robin selection
-                    # without building a list of all candidate texts in RAM.
                     groups = [r[0] for r in db.execute('SELECT DISTINCT bucket FROM candidates ORDER BY bucket')]
                     queues = deque(db.execute('SELECT rank,doc_id,job_id,source_name,category_name,text FROM candidates WHERE bucket=? ORDER BY rank,seq', (group,)) for group in groups)
                     def new_rows():
@@ -204,8 +200,6 @@ def prepare(silver_path, output, limit):
                             yield dict(doc_id=doc_id, job_id=job_id, source_name=source_name,
                                        category_name=category_name, text=text, split=split,
                                        entities=[], status='pending')
-                    # Existing iterator is exhausted (and closed) before os.replace,
-                    # which is important on Windows.
                     try:
                         save(output, chain(iter_rows(output), new_rows()))
                     finally:
@@ -242,7 +236,6 @@ def retry_after_seconds(exc):
 def daily_quota_reached(exc):
     """Recognize explicit daily limits; never print the provider error body."""
     headers = getattr(getattr(exc, 'response', None), 'headers', None) or {}
-    # Groq documents remaining-requests as requests per DAY, not per minute.
     try:
         if int(headers.get('x-ratelimit-remaining-requests', '1')) <= 0:
             return True
@@ -269,13 +262,10 @@ def groq_annotator(delay=60.0, max_retries=5, max_retry_wait=300.0):
     model_name = os.getenv('GROQ_MODEL', 'openai/gpt-oss-20b').strip()
     if not model_name:
         raise SystemExit('GROQ_MODEL must not be empty.')
-    # Disable SDK retries: this loop owns all retry/backoff decisions.
     client = Groq(api_key=key, max_retries=0, timeout=90.0)
     last_finished = None
     print(f'Groq model: {model_name} | delay: {delay:g}s | '
           f'max retries: {max_retries} | max retry wait: {max_retry_wait:g}s', flush=True)
-
-    # Keep the same entity schema used by the web reviewer and NER trainer.
     schema = {
         'type': 'object',
         'properties': {'entities': {
@@ -373,7 +363,6 @@ def groq_annotator(delay=60.0, max_retries=5, max_retry_wait=300.0):
                     raise GroqRequestError(f'{error} {hint}') from None
                 server_wait = retry_after_seconds(exc)
                 if server_wait is not None:
-                    # Add a small buffer to avoid retrying just before reset.
                     wait = max(delay, server_wait + 1.0)
                 else:
                     base = 60.0 if code == 429 else 2.0
@@ -385,7 +374,6 @@ def groq_annotator(delay=60.0, max_retries=5, max_retry_wait=300.0):
                     ) from None
                 print(f'{error} Retry {attempt + 1}/{max_retries} in {wait:.1f}s...', flush=True)
                 time.sleep(wait)
-        # Reject empty, truncated or filtered responses instead of saving [].
         choices = getattr(response, 'choices', None) or []
         if not choices:
             raise ValueError('Groq returned no choices')
@@ -430,8 +418,6 @@ def propose(path, limit, checkpoint=None, delay=60.0, max_retries=5, max_retry_w
             r['entities']=validate(r['text'],annotate(r['text']))
             r['status']='proposed'; r.pop('proposal_error',None)
         except GroqRequestError as exc:
-            # Previous samples were saved individually. The current one and all
-            # remaining pending samples can be retried by running propose again.
             raise SystemExit(f'{exc} Completed this run: {done}. Remaining samples stay pending.') from None
         except Exception as exc:
             r['status']='needs_review'; r['proposal_error']=str(exc)[:500]
@@ -461,7 +447,6 @@ def writer_lock(path):
 
 
 def review(path, reviewer, limit=0, port=8765, open_browser=True):
-    # Import here to avoid circular imports at module load time.
     from .review_web import review as web_review
     web_review(path, reviewer, limit, port, open_browser)
 

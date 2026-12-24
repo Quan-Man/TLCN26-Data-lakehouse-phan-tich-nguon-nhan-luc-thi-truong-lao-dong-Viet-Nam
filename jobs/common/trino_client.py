@@ -1,4 +1,3 @@
-"""Small, bounded Trino HTTP client shared by operational scripts."""
 from __future__ import annotations
 
 from dataclasses import dataclass

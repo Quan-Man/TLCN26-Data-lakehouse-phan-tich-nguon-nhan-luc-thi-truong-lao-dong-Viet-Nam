@@ -1,4 +1,3 @@
-"""Manual, independent run after 03_gold_analytics.register_trino succeeds."""
 from datetime import timedelta
 
 import pendulum

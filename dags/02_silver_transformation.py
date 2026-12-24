@@ -5,7 +5,6 @@ import pendulum
 from airflow import DAG
 from airflow.operators.bash import BashOperator
 
-# CONFIGURATION
 LOCAL_TZ = pendulum.timezone("Asia/Ho_Chi_Minh")
 
 default_args = {
@@ -24,7 +23,6 @@ with DAG(
     catchup=False,
     max_active_runs=1,
 ) as dag:
-    # JOBS SILVER
     build_job_silver = BashOperator(
         task_id="build_job_silver",
         pool="jobs_etl_serial",
@@ -36,7 +34,6 @@ with DAG(
             "--minio --bucket silver --prefix jobs"
         ),
     )
-
     check_job_silver = BashOperator(
         task_id="check_job_silver",
         bash_command=(
@@ -46,7 +43,6 @@ with DAG(
         ),
     )
 
-    # EDUCATION SILVER
     build_education_silver = BashOperator(
         task_id="build_education_silver",
         bash_command=(
@@ -55,7 +51,6 @@ with DAG(
             "clean_admissions.py"
         ),
     )
-
     check_education_silver = BashOperator(
         task_id="check_education_silver",
         bash_command=(
@@ -65,7 +60,6 @@ with DAG(
         ),
     )
 
-    # ECONOMY SILVER
     build_economic_silver = BashOperator(
         task_id="build_economic_silver",
         bash_command=(
@@ -74,7 +68,6 @@ with DAG(
             "clean_economic.py"
         ),
     )
-
     check_economic_silver = BashOperator(
         task_id="check_economic_silver",
         bash_command=(
@@ -84,7 +77,6 @@ with DAG(
         ),
     )
 
-    # TASK DEPENDENCIES
     build_job_silver >> check_job_silver
     check_job_silver >> build_education_silver
     build_education_silver >> check_education_silver

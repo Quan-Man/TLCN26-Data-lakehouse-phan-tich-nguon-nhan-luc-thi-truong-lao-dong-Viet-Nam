@@ -105,7 +105,6 @@ def read_source(path):
     return rows, counts
 
 def default_input():
-    # Tìm gốc dự án kể cả khi chạy từ jobs/nlp hoặc thư mục khác.
     script = Path(__file__).resolve()
     for root in script.parents:
         folder = root / "data" / "jobs"
@@ -142,7 +141,6 @@ def dedup(rows, seen, stats):
     return pools
 
 def fair_order(rows):
-    # Ưu tiên nhiều doanh nghiệp khác nhau trong cùng một danh mục.
     employers = defaultdict(deque)
     for r in rows:
         employers[norm(r["company"]) or r["job_id"]].append(r)
@@ -209,8 +207,6 @@ def plan_source(pools, source):
         for r in group:
             r["split"] = "train" if isinstance(name,int) else name
     return batches
-
-# Chỉ dùng company, job_title và job_url để lọc trùng và chọn mẫu.
 FIELDS = ("doc_id", "job_id", "source_name", "category_name", "text", "split", "entities", "status")
 ENTITY_TYPE = pa.struct([
     ("start", pa.int32()), ("end", pa.int32()),

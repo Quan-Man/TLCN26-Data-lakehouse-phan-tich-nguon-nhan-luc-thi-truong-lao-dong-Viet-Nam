@@ -1,6 +1,5 @@
 version: 1
 
-# Input globs are relative to PROJECT_ROOT. Credentials belong in environment variables.
 sources:
   - name: timviec365_jobs
     domain: job_market

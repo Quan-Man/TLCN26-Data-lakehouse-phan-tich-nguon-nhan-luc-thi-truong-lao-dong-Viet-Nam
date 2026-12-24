@@ -1,6 +1,3 @@
-"""Publish a fixed Occupation V3 or V4 release against the current Jobs Gold snapshot.
-Run with --dry-run first. Serialize this job with all other Gold writers.
-"""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -91,7 +88,6 @@ def expected_occupation_bridge(parent, source, release_dir, catalog, version, in
                 aliases.setdefault(norm(text), set()).add(oid)
         lookup = {k: next(iter(v)) for k,v in aliases.items() if len(v)==1}
         conflicts = {k for k,v in aliases.items() if len(v)>1}
-        # Do not promote titles explicitly held or unresolved in the release.
         blocked = {norm(r.job_title) for r in source.where(F.col('occupation_status')!='PROPOSED').select('job_title').collect()}
         def resolve(title):
             key = norm(title)
@@ -146,7 +142,6 @@ def build(release_dir, gold_root, dry_run=False, allow_v3_upgrade=False, increme
             if old is not None:
                 check_schema(old,frame.schema,path)
                 jobs.unique(old,[key],path)
-                # Fixed-release loader: never silently replace another release or remove existing identities.
                 allowed = [version]
                 if allow_v3_upgrade and version == 'occupation-v4-trial':
                     allowed.append('occupation-v3-trial')

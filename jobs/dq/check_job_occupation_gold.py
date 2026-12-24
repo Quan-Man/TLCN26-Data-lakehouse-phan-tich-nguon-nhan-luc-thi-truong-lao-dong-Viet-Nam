@@ -1,4 +1,3 @@
-"""Read-only, fixed-release DQ for Jobs Gold occupation tables."""
 from __future__ import annotations
 import argparse
 import json

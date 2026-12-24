@@ -164,7 +164,6 @@ def check_frames(fact, parent, silver, dimensions, *, previous=None, max_rows=50
             data[name] = None
             continue
         columns[name] = frame.columns
-        # Project only validation fields; no raw descriptions/URLs in driver memory.
         wanted = required_columns().get(name, {'job_id', 'skill_id'})
         rows = frame.select(*sorted(set(frame.columns) & wanted)).limit(max_rows + 1).collect()
         if len(rows) > max_rows:
@@ -210,7 +209,6 @@ def check(spark, *, silver_root=None, shared_root=None, gold_root=None,
     path = paths['fact_job_skill']
     current = versions[path]
     if previous_version is None:
-        # Read-only idempotent reruns need not have committed a new version.
         history = DeltaTable.forPath(spark, path).history().select('version').where(f'version < {current}')
         row = history.orderBy('version', ascending=False).first()
         previous_version = int(row['version']) if row else None
@@ -248,7 +246,6 @@ def main():
         spark = make_spark('dq-job-skill-gold', any(p.startswith('s3a://') for p in roots))
         report = check(spark, **vars(args))
     except Exception as exc:
-        # Do not echo endpoints, connection strings or Spark exception payloads.
         report = dict(status='failed', publish_allowed=False,
                       issues=[dict(severity='error', code='DQ_TASK_FAILED', error_type=type(exc).__name__,
                                    missing_path=exc.filename if isinstance(exc, FileNotFoundError) else None)])

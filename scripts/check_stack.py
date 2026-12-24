@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check the local lakehouse service endpoints and S3 buckets."""
 from __future__ import annotations
 
 import argparse

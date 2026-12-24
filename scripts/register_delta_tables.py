@@ -1,4 +1,3 @@
-"""DQ-gated registration of catalog Delta tables in the Trino metastore."""
 from pathlib import Path
 import sys
 

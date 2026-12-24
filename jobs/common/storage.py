@@ -1,4 +1,3 @@
-"""Schema-driven file reads and idempotent raw-file archival/ingestion manifests."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

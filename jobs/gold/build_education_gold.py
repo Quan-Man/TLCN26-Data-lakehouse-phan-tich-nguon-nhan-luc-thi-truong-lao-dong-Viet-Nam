@@ -1,6 +1,3 @@
-"""Build Education Gold Delta star schema from validated Education Silver.
-Run: cd /opt/airflow && python -m jobs.gold.build_education_gold
-"""
 import os
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -10,11 +7,6 @@ SILVER = os.getenv('EDUCATION_SILVER_PREFIX', 's3a://silver/education').rstrip('
 GOLD = os.getenv('EDUCATION_GOLD_PREFIX', 's3a://gold/education').rstrip('/')
 SHARED_DATE = os.getenv('GOLD_DATE_PATH', 's3a://gold/shared/dim_date')
 SHARED_LOCATION = os.getenv('GOLD_LOCATION_PATH', 's3a://gold/shared/dim_location')
-
-
-# ---------------------------------------------------------
-# Spark + Delta Lake + MinIO + Hive Metastore
-# ---------------------------------------------------------
 def spark_session():
     access_key = os.environ["MINIO_ROOT_USER"]
     secret_key = os.environ["MINIO_ROOT_PASSWORD"]
@@ -40,9 +32,6 @@ def spark_session():
     )
     spark.sparkContext.setLogLevel("WARN")
     return spark
-
-
-# Bảng Gold cần đăng ký để Trino truy vấn bằng tên bảng.
 GOLD_TABLES = {
     "education": {
         "dim_university": f"{GOLD}/dim_university",
@@ -60,7 +49,6 @@ GOLD_TABLES = {
 def register_gold_tables(spark):
     """Đăng ký các bảng Delta đã có vào Hive Metastore (không ghi lại dữ liệu)."""
     for schema, tables in GOLD_TABLES.items():
-        # Không tự tạo schema ở warehouse local: cần schema có sẵn trong Hive.
         if not spark.catalog.databaseExists(schema):
             raise RuntimeError(
                 f"Hive schema '{schema}' chưa tồn tại. "
@@ -186,8 +174,6 @@ def build(spark):
         if dim_p.where(F.col(fk).isNull()).limit(1).count() or \
                 dim_p.join(dimension.select(fk), fk, 'left_anti').limit(1).count():
             raise ValueError(f'dim_program: invalid {fk}')
-
-    # Shared calendar is the single source of date keys.
     dim_d = spark.read.format('delta').load(SHARED_DATE)
     assert_unique(dim_d, 'date_key', 'shared.dim_date')
     assert_unique(dim_d, 'full_date', 'shared.dim_date')
@@ -197,14 +183,9 @@ def build(spark):
     if announcements.filter(F.col('announcement_date').isNotNull() &
                             F.col('announcement_date').cast('date').isNull()).limit(1).count():
         raise ValueError('Invalid announcement_date in Silver')
-
-    # Prevent accidental row multiplication: university/year -> at most one date.
     ann = announcements.select('university_id', 'admission_year', 'announcement_date')
     if ann.groupBy('university_id', 'admission_year').count().filter('count > 1').limit(1).count():
         raise ValueError('Multiple announcement dates for one university/year; resolve before fact join')
-
-    # Admission code is preserved in both fact and program dimension.
-    # program -> university and major keys must be resolvable.
     p_fk = programs.select('program_id', 'university_id', 'major_id')
     f = (admissions.join(p_fk, 'program_id', 'left')
          .join(ann, ['university_id', 'admission_year'], 'left')
@@ -221,9 +202,6 @@ def build(spark):
                           ('university_key', dim_u)]:
         if f.join(dimension.select(fk), fk, 'left_anti').limit(1).count():
             raise ValueError(f'fact_admission: {fk} not found in dimension')
-
-    # Additive quota measure: one shared quota is allocated to ONE representative
-    # admission row, not to every member. Keep original quota NULL for members.
     shared = f.filter(F.col('quota_group_id').isNotNull())
     group_stats = shared.groupBy('quota_group_id').agg(
         F.count('*').alias('member_count'),
@@ -244,8 +222,6 @@ def build(spark):
             F.when(F.col('quota_group_id').isNull(), F.col('quota'))
              .when(F.col('admission_id') == F.col('representative_admission_id'), F.col('group_quota'))
              .otherwise(F.lit(0)))
-          # Fee midpoint and spread; missing/invalid amounts stay NULL.
-          # For explicitly free tuition, the interval is exactly 0.
           .withColumn('tuition_avg',
               F.when(F.col('tuition_is_free') == True, F.lit(0.0))
                .when(F.col('tuition_min').isNotNull() & F.col('tuition_max').isNotNull()
@@ -261,8 +237,6 @@ def build(spark):
                  'tuition_unit', 'tuition_status', 'tuition_is_free',
                   'tuition_avg', 'loaded_at'))
     assert_unique(f, 'admission_fact_key', 'fact_admission')
-
-    # Validate before publishing outputs; write fact last.
     for name, df, key in [('dim_university', dim_u, 'university_key'),
                           ('dim_major', dim_m, 'major_key'),
                           ('dim_program', dim_p, 'program_key')]:

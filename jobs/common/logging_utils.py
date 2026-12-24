@@ -1,4 +1,3 @@
-"""Log dùng được trong Airflow và khi chạy Python độc lập."""
 from contextlib import contextmanager
 import logging
 import time
@@ -7,7 +6,6 @@ import time
 def get_logger(name: str, level: str = "INFO") -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(level.upper())
-    # Giữ handler của Airflow; không thêm handler lặp lại.
     if not logger.hasHandlers():
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))

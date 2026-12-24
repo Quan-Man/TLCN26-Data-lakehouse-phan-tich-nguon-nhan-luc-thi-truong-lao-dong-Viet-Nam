@@ -1,4 +1,3 @@
-"""Per-attempt pipeline audit records with checksums, row counts, and output versions."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -11,9 +10,7 @@ import tempfile
 import time
 from uuid import uuid4
 
-
 ROOT = Path(__file__).resolve().parents[2]
-
 
 class AuditDataError(ValueError):
     """Raised when source rows fail parsing, normalization, or data-quality rules."""
@@ -285,7 +282,6 @@ class RunAudit:
 def _is_data_error(error: BaseException) -> bool:
     if isinstance(error, AuditDataError):
         return True
-    # Import lazily to keep audit usable in minimal jobs.
     try:
         from .normalization import NormalizationError
         from .keys import KeyCollisionError

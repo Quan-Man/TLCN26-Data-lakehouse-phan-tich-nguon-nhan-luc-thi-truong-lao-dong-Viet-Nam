@@ -1,5 +1,3 @@
-"""Tiện ích dùng chung. Import package không khởi tạo Spark/kết nối dịch vụ."""
-
 from .settings import Settings, load_config, load_json, load_yaml, require_env
 from .logging_utils import get_logger, log_step
 from .paths import layer_path

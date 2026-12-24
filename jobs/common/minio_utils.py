@@ -1,4 +1,3 @@
-"""MinIO SDK dùng cho file nguồn; bảng Delta phải ghi bằng Spark."""
 from pathlib import Path
 from .settings import Settings
 

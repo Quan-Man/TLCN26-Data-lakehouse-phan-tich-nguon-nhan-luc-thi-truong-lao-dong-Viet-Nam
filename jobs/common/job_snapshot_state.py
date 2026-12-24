@@ -22,7 +22,6 @@ def restore_latest(client, bucket, prefix, output_dir):
     manifest_raw = get_bytes(client, bucket, f'{prefix}/{relative}/manifest.json')
     manifest = json.loads(manifest_raw)
     if manifest.get('status') != 'completed': raise ValueError('Incomplete Silver snapshot')
-    # Restore only state needed by incremental Silver, not historical snapshots.
     names = ['state/winners.jsonl', 'job_postings.parquet']
     if 'job_postings.parquet' not in manifest['files']: names[-1] = 'job_postings.jsonl'
     for name in names:

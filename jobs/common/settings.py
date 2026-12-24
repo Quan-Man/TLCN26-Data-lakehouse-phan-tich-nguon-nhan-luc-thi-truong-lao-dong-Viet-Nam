@@ -1,8 +1,3 @@
-"""Environment-backed settings and safe project configuration readers.
-
-The module deliberately reads ``os.environ`` only. Docker Compose is responsible
-for loading the project .env file and passing selected values into containers.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -12,9 +7,7 @@ from urllib.parse import urlsplit
 import json
 import os
 
-
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
 
 def env_bool(value: str) -> bool:
     value = value.strip().lower()

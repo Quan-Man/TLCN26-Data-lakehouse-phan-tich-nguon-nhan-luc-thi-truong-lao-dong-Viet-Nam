@@ -1,4 +1,3 @@
-"""Run existing Gold jobs and DQ in order, then acknowledge exactly that Silver snapshot."""
 import os
 import subprocess
 import sys
@@ -14,15 +13,12 @@ def main():
     client = clean_jobs.minio_client()
     bucket, prefix = 'silver', 'jobs'
     expected = read_pointer(client,bucket,prefix)['snapshot']
-    # Preserve full-snapshot reads for activity status, shared dimension changes,
-    # deletions and fact-skill reconciliation. Existing Delta MERGE writes only changes.
     steps = [
         ['jobs.gold.build_jobs_gold','--no-bridges','--replace-fact-schema'],
         ['jobs.gold.build_fact_job_skill','--replace-fact-schema'],
         ['jobs.gold.build_job_bridges'],
         ['jobs.dq.check_job_skill_gold'],
     ]
-    # Occupation remains opt-in; use incremental mode for evolving snapshots.
     if os.getenv('JOBS_OCCUPATION_ENABLED', '0') == '1':
         mode = ['--incremental'] if os.getenv('JOBS_OCCUPATION_INCREMENTAL','0') == '1' else []
         steps.extend([

@@ -1,4 +1,3 @@
-"""Education Bronze -> six Silver Delta datasets. Spark 3.5 / Delta 3.3."""
 import os
 import re
 import hashlib
@@ -35,13 +34,11 @@ def clean(c):
 
 
 def key(*cols):
-    # SHA256 identifiers; unambiguous null markers and length prefixes to avoid collisions.
     parts = [F.when(F.col(c).isNull(), F.lit('N:')).otherwise(F.concat(F.lit('S:'), F.length(F.col(c)).cast('string'), F.lit(':'), F.col(c))) for c in cols]
     return F.sha2(F.concat_ws('|', *parts), 256)
 
 
 def latest_per(df, id_col, order_cols):
-    # Canonical record selected reproducibly, favoring later admission year and source id.
     w = Window.partitionBy(id_col).orderBy(*[F.col(c).desc_nulls_last() for c in order_cols])
     return df.withColumn('_rn', F.row_number().over(w)).where('_rn = 1').drop('_rn')
 
@@ -53,9 +50,6 @@ def parse_tuition(v):
     s = re.sub(r'\s+', ' ', str(v).strip().lower())
     if 'miễn học phí' in s or 'miễn 100% học phí' in s:
         return (0.0, 0.0, None, 'FREE', True)
-
-    # Explicit, manually reviewed corrections. Never silently infer these
-    # from the source string; keep tuition_fee_raw for traceability.
     if re.fullmatch(r'45\.000\.000\s*đồng/sinh viên\.?', s):
         return (45000000.0, 45000000.0, 'SEMESTER', 'PARSED', False)
     if re.fullmatch(r'28\.400\.000\s*[-–—]\s*34\.200\.000', s):
@@ -68,7 +62,6 @@ def parse_tuition(v):
         return (None, None, None, 'REVIEW', False)
 
     amount_re = r'(?<![\d.,])\d{1,3}(?:\.\d{3})+(?!\d)'
-    # A secondary annual price is explicitly given in parentheses.
     annual = re.search(r'\(\s*(' + amount_re + r')\s*(?:đ|vnđ|vnd)?\s*/\s*năm\s*\)', s)
     if annual:
         value = float(annual.group(1).replace('.', ''))
@@ -93,7 +86,6 @@ def parse_tuition(v):
     primary = s.split('(')[0].strip()
     values = [float(x.replace('.', '')) for x in re.findall(amount_re, primary)]
     if not values or len(values) > 2:
-        # Support explicit textual million units, e.g. 45 triệu đồng/năm.
         m = re.fullmatch(r'(\d+(?:[.,]\d+)?)\s*triệu\s*(?:đồng|đ|vnđ)?\s*/\s*năm', primary)
         if m:
             amount = float(m.group(1).replace(',', '.')) * 1000000
@@ -136,8 +128,6 @@ def apply_major_mapping(spark, admissions):
     valid_status = ['VERIFIED', 'GROUP_CODE', 'NEEDS_REVIEW', 'NO_MATCH', 'AMBIGUOUS']
     if mapping.where(~F.col('map_status').isin(*valid_status) | F.col('map_status').isNull()).limit(1).count():
         raise ValueError('Unknown or missing mapping_status in major_mapping.csv')
-    # Keep blank-source mapping rows: they can match by university + year +
-    # normalized major name, but only when the admission code itself is blank.
     mapping = mapping.withColumn('map_major_name',
         F.lower(F.regexp_replace(F.trim(F.col('major_name')), r'\s+', ' ')))
     mapping = (mapping
@@ -151,9 +141,6 @@ def apply_major_mapping(spark, admissions):
            .count().where(F.col('count') > 1).limit(5).collect())
     if dup:
         raise ValueError(f'Ambiguous mapping for university/code/year: {dup}')
-    # Codes confirmed by the team's mapping: canonical 7-digit or 5-digit+letter+digit.
-    # Program suffixes in mapping (_CLC, _TT, _UN, ...) are NOT part of major_code.
-    # Preserve confirmed alphanumeric major codes (e.g. 75202A1) intact.
     mapped_raw = F.col('map_candidate')
     mapped_canonical = (F.when(mapped_raw.rlike(r'^\d{7}$|^\d{5}[A-Z]\d$'), mapped_raw)
         .when(mapped_raw.rlike(r'^\d{7}[_-][A-Z0-9]+$'), F.substring(mapped_raw, 1, 7)))
@@ -168,10 +155,6 @@ def apply_major_mapping(spark, admissions):
                                       F.col('map_standard_code').isNotNull())
                         .select(F.col('map_standard_code').alias('_catalog_major_code'))
                         .distinct())
-
-    # A blank-source VERIFIED mapping is eligible only for an admission whose
-    # source code is missing. Require exactly one canonical major per school,
-    # year and normalized name; otherwise fail rather than guessing.
     name_mapping = (mapping.where(
         (F.col('map_source').isNull() | (F.col('map_source') == '')) &
         (F.col('map_status') == 'VERIFIED') &
@@ -201,10 +184,6 @@ def apply_major_mapping(spark, admissions):
     after_quota = result.select(F.sum(F.col('quota_raw').cast('long')).alias('q')).first()['q']
     if before_quota != after_quota:
         raise ValueError('Mapping JOIN changed the numeric admission quota total')
-
-    # Fill missing source admission codes from uniquely verified name mapping.
-    # This specifically covers QSQ / 2020 / Khoa học Dữ liệu -> 7460108,
-    # without touching group codes or already populated admission codes.
     result = result.withColumn('_admission_major_name',
         F.lower(F.regexp_replace(F.trim(F.col('major_name_raw')), r'\s+', ' ')))
     result = result.join(F.broadcast(name_mapping),
@@ -223,19 +202,9 @@ def apply_major_mapping(spark, admissions):
           result.where(F.col('_nm_major_code').isNotNull()).count())
 
     raw = F.col('major_code_raw')
-    # Priority: complete alphanumeric major > exact 7-digit major > major with
-    # program suffix. Do not truncate 8-digit numeric codes or short school codes.
-    # User-confirmed project rule: 7-digit base extracted from a program code
-    # is a verified major; this is a dataset-specific convention, not proof
-    # that every 7-digit number is an official nationwide major code.
     exact_major = raw.rlike(r'^\d{7}$|^\d{5}[A-Z]\d$')
     special_major_with_suffix = raw.rlike(r'^\d{5}[A-Z]\d[_-][A-Z0-9]+$')
     seven_digit_with_suffix = raw.rlike(r'^\d{7}(?:[_-][A-Z0-9]+|[A-ZÀ-Ỹ][A-Z0-9À-Ỹ]*)$')
-    # Verified project-specific admission-code suffixes left unresolved by the
-    # generic parser. Preserve the FULL admission_code; only major_code is cut.
-    # QSK 2024: 7340120_408_IB, 7340201_404_IB
-    # GHA 2020-2021: 7580201QT-01, 7580201QT-02
-    # GSA 2025: 7580205-ĐS
     scoped_suffix = (
         ((F.col('university_code_raw') == 'QSK') &
          (F.col('admission_year') == 2024) &
@@ -256,9 +225,6 @@ def apply_major_mapping(spark, admissions):
         result['_candidate_major_code'] == verified_catalog['_catalog_major_code'], 'left')
     confirmed_in_catalog = F.col('_catalog_major_code').isNotNull()
     confirmed_by_project_rule = exact_major | special_major_with_suffix | seven_digit_with_suffix | scoped_suffix
-
-    # Never let a NULL map_standard_code erase a successfully extracted major.
-    # GROUP_CODE is the exception: it intentionally has no canonical major.
     result = result.withColumn('major_code_normalized',
         F.when(F.col('map_status') == 'GROUP_CODE', F.lit(None).cast('string'))
          .otherwise(F.coalesce(F.col('map_standard_code'), F.col('_candidate_major_code'))))
@@ -269,8 +235,6 @@ def apply_major_mapping(spark, admissions):
                 .otherwise(F.lit('NEEDS_REVIEW')))
          .when(confirmed_in_catalog | confirmed_by_project_rule, F.lit('VERIFIED'))
          .otherwise(F.lit('NEEDS_REVIEW')))
-    # Explicit NEEDS_REVIEW in mapping stays under review unless its candidate
-    # has been independently confirmed by the catalog or project rule.
     print('Education major code extraction diagnostics:')
     result.select(
         F.count('*').alias('admission_rows'),
@@ -310,26 +274,16 @@ def build():
         if b.where(F.col('university_code_raw').isNull() | F.col('admission_year').isNull()).limit(1).count():
             raise ValueError('Invalid university_code/admission_year; quarantine records before Silver')
         b = apply_major_mapping(spark, b)
-        # Normalize known aliases only; retain other raw geographic labels.
         loc = F.lower(F.col('province_raw'))
         b = b.withColumn('location_name', F.when(loc.isin('tp.hcm','tp. hcm','tp. hồ chí minh','tp hồ chí minh','thành phố hồ chí minh'), F.lit('Thành phố Hồ Chí Minh')).otherwise(F.col('province_raw')))
         b = b.withColumn('university_id', key('university_code_raw'))
-        # Missing major codes never get fabricated; distinct name+university fallback only for technical identity.
         b = b.withColumn('_major_identity', F.when(F.col('major_code_normalized').isNotNull(), F.concat(F.lit('CODE:'), F.col('major_code_normalized')))
             .otherwise(F.concat(F.lit('UNRESOLVED:'), F.col('university_code_raw'), F.lit(':'),
                                 F.coalesce(F.col('major_code_raw'), F.col('major_name_raw'), F.col('raw_id')))))
         b = b.withColumn('major_id', key('_major_identity'))
-        # Include the original code so two distinct admissions/program codes
-        # cannot collapse when they share the same canonical major code.
         b = b.withColumn('program_id', key('university_id','major_id','major_code_raw','program_name_raw','program_type_raw','education_level_raw','language_raw','duration_raw'))
         b = b.withColumn('admission_id', key('raw_id'))
         b = b.withColumn('duration_years', F.col('duration_raw').cast('double'))
-        # The 2026 source explicitly marks 12 QSB international joint programs
-        # with 'Chung chỉ tiêu 150'. They share ONE quota pool of 150 seats.
-        # Match the original evidence and the known scope; never infer shared
-        # quotas from numeric 150 alone.
-        # Explicitly verified shared-quota groups, separated by admission year.
-        # 2024 codes are based on the 13 rows reported by the Silver validation log.
         shared_codes_2024 = ['307','308','309','310','313','314','315','319','320','323','325','342','345']
         shared_codes_2026 = ['306','307','308','309','310','314','315','319','323','325','342','345']
         quota_text = F.lower(F.regexp_replace(F.trim(F.col('quota_raw')), r'\s+', ' '))
@@ -377,9 +331,6 @@ def build():
              .when(shared_2026, F.lit('12 chương trình liên kết quốc tế năm 2026 dùng chung 150 chỉ tiêu')))
         b = b.withColumn('tuition_parsed', TUITION_UDF(F.col('tuition_fee_raw')))
         b = b.withColumn('processed_at', F.current_timestamp())
-        # University dimension uses one representative province per university.
-        # SPK has admissions associated with the Dong Nai branch, but the chosen
-        # representative location is its main campus in Ho Chi Minh City.
         university_candidates = b.withColumn(
             '_representative_location',
             F.when(F.col('university_code_raw') == 'SPK', F.lit('Thành phố Hồ Chí Minh'))
@@ -399,7 +350,6 @@ def build():
         programs = latest_per(b, 'program_id', ['admission_year','raw_id']).select(
             'program_id','university_id','major_id',
             F.col('major_code_raw').alias('admission_code'),
-            # Normalize displayed labels only; preserve source-based program_id.
             F.regexp_replace(
                 F.regexp_replace(
                     F.regexp_replace(
@@ -430,7 +380,6 @@ def build():
             F.col('tuition_parsed.status').alias('tuition_status'),
             F.col('tuition_parsed.free').alias('tuition_is_free'),
             F.col('raw_id').alias('source_raw_id'),'processed_at')
-        # One group record for the entire shared quota pool, not one per major.
         groups = (b.where(F.col('quota_status') == 'SHARED')
             .select('quota_group_id','university_id','admission_year',
                 F.col('_quota_group_name').alias('group_name'),
@@ -445,9 +394,6 @@ def build():
         dates = dates.withColumn('university_code_raw',F.upper(F.col('university_code_raw')))
         dates = dates.withColumn('university_id',key('university_code_raw'))
         dates = dates.withColumn('admission_year',F.col('admission_year_raw').cast('int'))
-        # Dates in source may use d/M/yyyy, dd/MM/yyyy, d-M-yyyy or ISO yyyy-MM-dd.
-        # Build dates from numeric components instead of parsing incompatible patterns
-        # (Spark 3.5 may raise DateTimeParseException for a nonmatching pattern).
         raw_date = F.trim(F.col('announcement_date_raw'))
         slash_or_dash = F.regexp_replace(raw_date, '-', '/')
         dmy = slash_or_dash.rlike(r'^\d{1,2}/\d{1,2}/\d{4}$')
@@ -475,7 +421,6 @@ def build():
             'announcement_id','university_id','admission_year','announcement_date','date_status','processed_at')
         if dates.where(F.col('university_code_raw').isNull() | F.col('admission_year').isNull()).limit(1).count():
             raise ValueError('Invalid announcement university/year')
-        # Save last after validating every input and deriving all datasets.
         tables = {'universities':universities,'majors':majors,'programs':programs,
                   'admissions':admissions,'quota_groups':groups,'admission_announcements':announcements}
         for name, frame in tables.items():

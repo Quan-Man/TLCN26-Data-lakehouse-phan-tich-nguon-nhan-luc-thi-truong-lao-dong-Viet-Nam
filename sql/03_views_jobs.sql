@@ -1,15 +1,3 @@
--- Trino 476. Prerequisite: publication views in delta.analytics, NOT Gold latest.
--- Every join/group includes _publication_id; the caller pins one publication
--- for an entire dashboard render. Rename catalog/schema consistently if needed.
--- Run 03 before 07. These files create views only; they do not publish data.
--- Gold DQ guarantees unique parent/FK/SCD keys. Do not hide invalid facts by
--- arbitrarily picking MAX/ROW_NUMBER. Unknown dimension labels keep the job.
-
--- Base grain: one row / (_publication_id, job_fact_key).
--- Includes inactive, activity-unknown and retained jobs. Active-only dashboards
--- filter the base BEFORE aggregation. Month is posted month, not active stock.
--- Salary sample = a positive FULL VND/month interval with consistent midpoint.
--- One-sided/negotiable/zero/inconsistent salaries remain jobs, but not samples.
 CREATE OR REPLACE VIEW delta.analytics.vw_job_postings
 SECURITY INVOKER AS
 WITH enriched AS (
@@ -51,10 +39,6 @@ SELECT enriched.*,
        CASE WHEN salary_is_valid THEN salary_midpoint_vnd END AS salary_valid_midpoint_vnd,
        CASE WHEN salary_is_valid THEN BIGINT '1' ELSE BIGINT '0' END AS salary_sample_flag
 FROM enriched;
-
--- Market totals: additive over disjoint posted months; missing date stays NULL.
--- Average/coverage are nonadditive: roll up salary_sum_vnd and salary_valid_count,
--- then divide. Never AVG(salary_avg_vnd), SUM(coverage), or AVG(DISTINCT salary).
 CREATE OR REPLACE VIEW delta.analytics.vw_jobs_monthly
 SECURITY INVOKER AS
 WITH totals AS (
@@ -77,10 +61,6 @@ SELECT totals.*,
        CAST(salary_valid_count AS DOUBLE) / nullif(posting_count, 0) AS salary_coverage,
        CAST(salary_disclosed_count AS DOUBLE) / nullif(posting_count, 0) AS salary_disclosure_coverage
 FROM totals;
-
--- Occupation is distinct from economic industry. Key identifies its SCD version.
--- Average/coverage are nonadditive: roll up salary_sum_vnd and salary_valid_count,
--- then divide. Never AVG(salary_avg_vnd), SUM(coverage), or AVG(DISTINCT salary).
 CREATE OR REPLACE VIEW delta.analytics.vw_job_demand_occupation_monthly
 SECURITY INVOKER AS
 WITH totals AS (
@@ -103,10 +83,6 @@ SELECT totals.*,
        CAST(salary_valid_count AS DOUBLE) / nullif(posting_count, 0) AS salary_coverage,
        CAST(salary_disclosed_count AS DOUBLE) / nullif(posting_count, 0) AS salary_disclosure_coverage
 FROM totals;
-
--- Industry demand, not job occupation. Group by business ID to roll up versions.
--- Average/coverage are nonadditive: roll up salary_sum_vnd and salary_valid_count,
--- then divide. Never AVG(salary_avg_vnd), SUM(coverage), or AVG(DISTINCT salary).
 CREATE OR REPLACE VIEW delta.analytics.vw_job_demand_industry_monthly
 SECURITY INVOKER AS
 WITH totals AS (
@@ -129,10 +105,6 @@ SELECT totals.*,
        CAST(salary_valid_count AS DOUBLE) / nullif(posting_count, 0) AS salary_coverage,
        CAST(salary_disclosed_count AS DOUBLE) / nullif(posting_count, 0) AS salary_disclosure_coverage
 FROM totals;
-
--- PRIMARY province: each job belongs to one province/unknown group.
--- Average/coverage are nonadditive: roll up salary_sum_vnd and salary_valid_count,
--- then divide. Never AVG(salary_avg_vnd), SUM(coverage), or AVG(DISTINCT salary).
 CREATE OR REPLACE VIEW delta.analytics.vw_jobs_primary_province_monthly
 SECURITY INVOKER AS
 WITH totals AS (
@@ -155,10 +127,6 @@ SELECT totals.*,
        CAST(salary_valid_count AS DOUBLE) / nullif(posting_count, 0) AS salary_coverage,
        CAST(salary_disclosed_count AS DOUBLE) / nullif(posting_count, 0) AS salary_disclosure_coverage
 FROM totals;
-
--- All work locations. Multi-location jobs come from the bridge INCLUDING their
--- primary place. Other jobs use the primary FK. UNION ALL + anti-join prevents
--- adding the primary place a second time. Unmapped raw IDs are kept separately.
 CREATE OR REPLACE VIEW delta.analytics.vw_job_locations
 SECURITY INVOKER AS
 WITH links AS (
@@ -183,9 +151,6 @@ JOIN delta.analytics.vw_job_postings p
   ON p._publication_id = x._publication_id AND p.job_fact_key = x.job_fact_key
 LEFT JOIN delta.analytics.dim_location l
   ON l._publication_id = x._publication_id AND l.location_key = x.analysis_location_key;
-
--- A job with two districts in the SAME province is one salary/count sample in
--- that province. Do this dedup BEFORE joining salaries, not SUM(DISTINCT salary).
 CREATE OR REPLACE VIEW delta.analytics.vw_job_province_membership
 SECURITY INVOKER AS
 SELECT DISTINCT _publication_id, job_fact_key, analysis_province_name
@@ -216,8 +181,3 @@ SELECT totals.*,
        CAST(salary_valid_count AS DOUBLE) / nullif(posting_count, 0) AS salary_coverage,
        CAST(salary_disclosed_count AS DOUBLE) / nullif(posting_count, 0) AS salary_disclosure_coverage
 FROM totals;
-
--- CAUTION: all-province posting counts/salary sums overlap between provinces.
--- Use vw_jobs_monthly/base for unique-market totals. For a selection of several
--- provinces: SELECT DISTINCT _publication_id, job_fact_key FROM membership
--- WHERE ... first, THEN join the base and aggregate salary once per job.

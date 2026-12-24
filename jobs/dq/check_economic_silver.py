@@ -1,8 +1,3 @@
-"""Economy Silver read-only DQ, optimized for the small 18-CSV dataset.
-
-No Spark union of 18 unpivoted tables, no large join, no Delta source_column
-IN predicate. Compare bounded records on the driver (default max 100,000).
-"""
 import hashlib
 import os
 import re
@@ -43,7 +38,6 @@ def spark_session():
 
 
 def bounded_rows(df, label, max_rows):
-    # Enforce bound BEFORE collect: never unexpectedly bring huge tables to driver.
     rows = df.limit(max_rows + 1).collect()
     if len(rows) > max_rows:
         raise ValueError(f'{label}: exceeds safety limit {max_rows}; use distributed DQ')

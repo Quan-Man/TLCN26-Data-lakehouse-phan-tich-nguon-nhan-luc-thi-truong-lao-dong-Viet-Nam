@@ -1,16 +1,3 @@
-#!/usr/bin/env python3
-"""Import a real Superset 4.1.2 dashboard ZIP without overwriting user assets.
-
-Run INSIDE the configured Superset container. A single Trino database in the
-export is rebound in memory to SUPERSET_TRINO_SQLALCHEMY_URI; the ZIP is never
-rewritten and must not contain secrets. The Superset 4.1.2 import_dashboards
-CLI hardcodes overwrite=True; this script invokes its importer with False.
-
-By default a conflicting dashboard/chart/dataset UUID stops the entire import.
---auto is opt-in: it does nothing unless SUPERSET_AUTO_IMPORT_DASHBOARDS=true;
-then conflicts skip the whole bundle without changing user edits. For separate
-Superset writers, stop concurrent asset edits/imports during the operation.
-"""
 from __future__ import annotations
 
 import argparse
@@ -64,8 +51,6 @@ def inspect_secrets(value, seen=None):
             raise ImportSafetyError('Bundle contains private-key material')
         if re.search(r'(?i)\b[a-z][a-z0-9+.-]*://[^\s/@:]+:[^\s/@]+@',value):
             raise ImportSafetyError('Bundle contains a URI with embedded credentials')
-        # Superset often stores JSON inside YAML strings (e.g. `extra` and
-        # chart params). Walk that structure too, without printing its contents.
         stripped = value.strip()
         if stripped.startswith(('{','[')):
             try: nested = json.loads(stripped)
@@ -92,7 +77,6 @@ def safe_url(raw, *, bundle=False):
 
 
 def public_url(url):
-    # URL.set(password=None) can retain the prior password in SQLAlchemy 1.4.
     return URL.create(url.drivername,username=url.username,password=None,host=url.host,
         port=url.port,database=url.database,query=url.query)
 
@@ -153,7 +137,6 @@ def read_bundle(path):
         raise ImportSafetyError('Bundle database must have a name')
     safe_url(dbconfig.get('sqlalchemy_uri'),bundle=True)
     if any((c.get('viz_type')=='filter_box') for _,c in ids['charts'].values()):
-        # Superset 4.1.2 migrates and deletes filter_box charts while importing.
         raise ImportSafetyError('Migrate filter_box charts before export/import')
     return contents,ids,path_db
 
@@ -162,7 +145,6 @@ def prepare_contents(contents,ids,db_path,trino_uri):
     uri=safe_url(trino_uri)
     config=next(iter(ids['databases'].values()))[1].copy()
     config['sqlalchemy_uri']=public_url(uri).render_as_string(hide_password=False)
-    # A masked password in the archive is never forwarded as a real secret.
     config.pop('password',None)
     result=dict(contents)
     result[db_path]=yaml.safe_dump(config,allow_unicode=True,sort_keys=False)
@@ -195,8 +177,6 @@ class SupersetBackend:
         from sqlalchemy import event
         from superset.commands.dashboard.importers.dispatcher import ImportDashboardsCommand
         model_types=tuple(self.classes.values());new_ids=set()
-        # Protect existing objects, including unexpected deletion in a race.
-        # The transaction aborts instead of mutating a pre-existing asset.
         def before_flush(session,flush_context,instances):
             for obj in session.new:
                 if isinstance(obj,model_types):new_ids.add(id(obj))
@@ -209,8 +189,6 @@ class SupersetBackend:
         event.listen(session,'before_flush',before_flush)
         previous_disable=logging.root.manager.disable
         try:
-            # Import exceptions can include connection details; emit a safe
-            # error type in main, not a Superset exception containing a URI.
             logging.disable(logging.CRITICAL)
             ImportDashboardsCommand(contents,overwrite=False,passwords=passwords).run()
         except Exception:
@@ -238,7 +216,6 @@ def execute_import(*,bundle_path,bundle_version,username,trino_uri,backend,check
             raise ImportSafetyError('Existing database UUID points to a different Trino endpoint; configure it separately')
         if same_name is not None and str(same_name.uuid)!=db_uuid:
             raise ImportSafetyError('Database name is already used by another UUID')
-        # Preserve the existing Superset database and its stored credentials.
         passwords.pop(db_path,None)
     elif same_name is not None:
         raise ImportSafetyError('Database name is already used by another UUID')
@@ -280,7 +257,6 @@ def main(argv=None):
     except ImportSafetyError as exc:
         print(f'Import refused: {exc}',file=sys.stderr);return 1
     except Exception as exc:
-        # Do not print exception content/traceback: it may contain credentials.
         print(f'Import failed ({type(exc).__name__}); inspect Superset logs with credential protection.',file=sys.stderr);return 1
 
 

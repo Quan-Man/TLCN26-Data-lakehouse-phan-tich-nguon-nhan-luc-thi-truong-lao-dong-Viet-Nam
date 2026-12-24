@@ -1,4 +1,3 @@
-"""Create the local MinIO machine-learning bucket and upload ML artifacts with verification."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -48,7 +47,6 @@ def main():
     parser.add_argument('--source', type=Path, default=root / 'data' / 'ml_results',
                         help='Run output directory (only runs with a completion marker)')
     source = parser.parse_args().source
-    # Never publish partially written runs.
     runs = [p for p in source.iterdir() if p.is_dir()
             and ((p / '_SUCCESS').is_file() or (p / '_SKIPPED').is_file())] if source.is_dir() else []
     files = sorted(p for run in runs for p in run.rglob('*') if p.is_file())
@@ -63,7 +61,6 @@ def main():
         request('PUT', '/machine-learning')
         print('Bucket created: machine-learning', flush=True)
     total = 0
-    # Completion markers must arrive after the other artifacts in each run.
     files.sort(key=lambda p: (p.name in {'_SUCCESS', '_SKIPPED'}, str(p)))
     for path in files:
         key = path.relative_to(source).as_posix()

@@ -1,4 +1,3 @@
-"""Idempotent registration with explicit metadata verification."""
 import re
 from .trino_client import quote_identifier as ident, quote_literal as literal
 
@@ -14,7 +13,6 @@ def register_table(client, table):
         raise ValueError(f'{schema}.{name}: existing object is not a unique base table')
     created = not rows
     if created:
-        # Failure is propagated: permissions, invalid Delta logs, and races are not success.
         client.execute('CALL delta.system.register_table(schema_name => ' + literal(schema) +
             ', table_name => ' + literal(name) + ', table_location => ' + literal(location) + ')',
             operation=f'register {schema}.{name}')

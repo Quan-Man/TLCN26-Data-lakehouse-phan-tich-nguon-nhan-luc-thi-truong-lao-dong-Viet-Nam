@@ -1,4 +1,3 @@
-"""Build the Superset 4.1 dashboard archive with PyYAML, without embedding observations."""
 from datetime import datetime, timezone
 from pathlib import Path
 import uuid

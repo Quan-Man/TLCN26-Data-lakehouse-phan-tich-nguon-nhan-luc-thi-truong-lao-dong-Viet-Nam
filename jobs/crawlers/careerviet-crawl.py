@@ -10,8 +10,6 @@ from jobs.common.job_parquet import BronzeSink
 BASE_DOMAIN = "https://careerviet.vn"
 CONCURRENCY = 10
 CARD_SELECTOR = "div.jobs-side-list div.job-item"
-
-# số danh mục: 14
 CATEGORY_SLUGS = [
     ("Kế toán - Kiểm toán", "ke-toan-kiem-toan-c2"),
     ("Bán lẻ - Bán sỉ", "ban-le-ban-si-c30"),
@@ -38,9 +36,6 @@ CATEGORIES = [
 
 def build_page_url(category, page_number):
     return category["base_url"] if page_number == 1 else category["page_url_template"].format(page=page_number)
-
-
-# Một lần gọi Playwright cho toàn bộ các trường của mọi job card.
 LISTING_JS = r"""
 cards => cards.flatMap(card => {
     const link = card.querySelector('h2 a.job_link');
@@ -59,8 +54,6 @@ cards => cards.flatMap(card => {
     }];
 })
 """
-
-# Một lần gọi Playwright cho toàn bộ các trường trang chi tiết.
 DETAIL_JS = r"""
 () => {
     const result = {experience: null, education: null, skills: [], description: null, requirements: null};
@@ -94,7 +87,6 @@ DETAIL_JS = r"""
 
 
 async def get_total_jobs(page):
-    # Chỉ đọc metadata phân trang, không đọc từng trường của job.
     text = await page.locator("div.job-found-amout h1").first.text_content(timeout=15000)
     match = re.search(r"[\d,.]+", text or "")
     return int(match.group().replace(",", "").replace(".", "")) if match else None
@@ -139,7 +131,6 @@ async def crawl_category(listing_page, context, semaphore, category, crawled_at,
     try:
         first_cards = await open_listing(listing_page, build_page_url(category, 1))
         total_jobs = await get_total_jobs(listing_page)
-        # Đếm cả card không hợp lệ để giữ đúng kích thước trang gốc.
         cards_per_page = await listing_page.locator(CARD_SELECTOR).count()
         if total_jobs is None or not cards_per_page:
             print(f"[ERROR] Không xác định được số trang: {name}")
@@ -168,7 +159,6 @@ async def crawl_category(listing_page, context, semaphore, category, crawled_at,
                     print(f"[TASK ERROR] {exc}")
                     continue
                 if result is not None:
-                    # Storage failures must propagate; never silently lose a crawled result.
                     await asyncio.to_thread(sink.add, result)
                     collected += 1
             await asyncio.to_thread(sink.flush)

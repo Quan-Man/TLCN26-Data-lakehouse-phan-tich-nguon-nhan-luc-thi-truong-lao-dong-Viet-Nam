@@ -52,7 +52,6 @@ def spark_session(register_hive: bool = False) -> SparkSession:
 
 
 def hash_key(*columns: str):
-    # Null-safe and unambiguous deterministic SHA256 surrogate key.
     chunks = [F.when(F.col(c).isNull(), F.lit("N:"))
               .otherwise(F.concat(F.lit("S:"), F.length(F.col(c).cast("string")).cast("string"),
                                   F.lit(":"), F.col(c).cast("string"))) for c in columns]
@@ -90,9 +89,6 @@ def _same_published_data(new: DataFrame, old: DataFrame) -> bool:
     right = old.select(*cols)
     return (left.exceptAll(right).limit(1).count() == 0 and
             right.exceptAll(left).limit(1).count() == 0)
-
-
-# New single-fact model. Shared tables are read-only.
 from jobs.silver.clean_economic import category
 SILVER_IDS = {'economic_statistics':'economic_statistic_id', 'labour_statistics':'labour_statistic_id', 'enterprise_statistics':'enterprise_statistic_id'}
 GOLD_TABLES = {'economic': {n:f'{GOLD}/{n}' for n in ('dim_industry','dim_occupation','dim_economic_indicator','fact_economic_statistics')}, 'shared': {n:f's3a://gold/shared/{n}' for n in ('dim_date','dim_location')}}
@@ -121,7 +117,6 @@ def read_observations(spark):
     return d
 
 def category_dimension(spark,d,kind):
-    # Silver has IDs only. Recover source labels using the exact Silver category function.
     sources={'industry':('investment','labour_structure','productivity'),'occupation':('occupation',)}[kind]
     labels={}
     for table in sources:
@@ -134,7 +129,6 @@ def category_dimension(spark,d,kind):
     for identity in sorted(ids):
         if identity not in names and identity not in labels: raise ValueError(f'Missing label {kind}: {identity}')
         label=names[identity] if identity in names else sorted(labels[identity])[0]
-        # No official classification code in source; use the stable source ID as internal code.
         rows.append((identity,identity,label))
     frame=spark.createDataFrame(rows,[kind+'_id',kind+'_code',kind+'_name'])
     return frame.select(hash_key(kind+'_id').alias(kind+'_key'),*frame.columns)
@@ -145,8 +139,6 @@ def make_fact(d):
     d=d.withColumn('_prev_date',F.lag('date_key').over(w)).withColumn('_prev_value',F.lag('indicator_value').over(w))
     d=d.withColumn('previous_year_value',F.when(F.col('_prev_date')==F.col('date_key')-10000,F.col('_prev_value')))
     prev=F.col('previous_year_value'); val=F.col('indicator_value')
-    # Relative change is valid for rates and shares as well as levels.
-    # INDEX growth remains disabled until its reference basis is verified.
     comparable=F.upper(F.col('indicator_type')).isin('COUNT','AMOUNT','AVERAGE','RATE','SHARE')
     return (d.withColumn('absolute_change',val-prev)
         .withColumn('growth_rate',F.when(comparable & (prev!=0),((val-prev)/F.abs(prev)*100).cast('double')))
@@ -209,7 +201,6 @@ def build(dry_run=False,replace_schema=False):
     finally: spark.stop()
 
 def register_only():
-    # Publish existing Delta tables through the same Trino API as Jobs.
     from jobs.gold.register_jobs_trino import TrinoSQL, sql_literal
     client = TrinoSQL()
     try:

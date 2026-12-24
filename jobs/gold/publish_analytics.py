@@ -24,22 +24,14 @@ DIMENSIONS = {
     'dim_date': ('date_key', ['date_key', 'full_date', 'day_of_month', 'day_of_week', 'day_name', 'week_of_year', 'month_number', 'month_name', 'quarter_number', 'year_number', 'is_weekend', 'is_holiday']),
     'dim_location': ('location_id', ['location_id', 'location_name', 'location_type', 'province_name', 'region_name', 'valid_from', 'valid_to', 'is_current']),
     'dim_company': ('company_id', ['company_id', 'company_name', 'company_name_normalized', 'company_size', 'industry_id', 'is_active', 'source_name']),
-    #'dim_occupation': ('occupation_id', ['occupation_id', 'occupation_name', 'occupation_group', 'occupation_family', 'is_active']),
-    #'dim_industry': ('industry_id', ['industry_id', 'industry_name', 'parent_industry_id', 'industry_level', 'is_active']),
     'dim_skill': ('skill_id', ['skill_id', 'skill_name', 'skill_category', 'skill_type', 'is_active']),
 }
 FACT_COLUMNS = ['job_id', 'date_key', 'company_key', 'occupation_key', 'industry_key', 'location_key', 'source_name', 'job_title', 'job_type', 'experience_level', 'education_level', 'salary_min', 'salary_max', 'salary_currency', 'salary_period', 'is_salary_disclosed', 'posting_count', 'is_active', 'crawled_at', 'valid_through']
 SKILL_COLUMNS = ['job_posting_key', 'skill_key', 'evidence_field', 'matched_text', 'raw_skill_text', 'is_required', 'required_level', 'years_required', 'extraction_method', 'confidence_score', 'validation_status', 'extractor_version']
-# Tạm tắt aggregate đến khi cần nạp các bảng tổng hợp.
-# AGGREGATES = {
-#     'agg_labor_demand': ['year_month', 'location_id', 'industry_id', 'posting_count', 'hiring_company_count', 'average_salary_min'],
-#     'agg_skill_demand': ['skill_id', 'skill_name', 'skill_category', 'posting_count', 'hiring_company_count', 'required_mention_count'],
-# }
 REQUIRED = [
     *DIMENSIONS,
     'fact_job_posting',
     'fact_job_skill',
-    # *AGGREGATES,
 ]
 
 
@@ -124,8 +116,6 @@ def read_inputs(directory, *, silver_root=None):
                 break
             else:
                 raise FileNotFoundError(f'Missing Gold input for {name}. Tried: {candidates}')
-
-        # The integrity check compares Gold bridge rows against Silver locations.
         if spark is None:
             spark = shared.make_spark('gold-load-postgres', use_s3=silver_root.startswith('s3a://'))
         locations = bridges.read_silver_locations(
@@ -181,8 +171,6 @@ def insert(cursor, table, row, columns, conflict=None):
 
 
 def postgres_dimension_rows(table, rows):
-    # PostgreSQL's existing tables upsert by business ID. Choose the latest
-    # version per ID explicitly and translate known column names at this boundary.
     if table == 'dim_date':
         return [dict(row, day_of_month=row.get('day_number', row.get('day_of_month')),
                      week_of_year=row.get('week_number', row.get('week_of_year')))
@@ -221,20 +209,16 @@ def apply(cursor, tables):
     )
     if not cursor.fetchone()[0]:
         raise PermissionError('bi_reader cannot read the Gold jobs tables. Check schema and table grant permissions.')
-    # cursor.execute('CREATE TABLE IF NOT EXISTS gold.agg_labor_demand (year_month integer, location_id text, industry_id text, posting_count bigint NOT NULL, hiring_company_count bigint NOT NULL, average_salary_min numeric(18,2))')
-    # cursor.execute('CREATE TABLE IF NOT EXISTS gold.agg_skill_demand (skill_id text PRIMARY KEY, skill_name text NOT NULL, skill_category text, posting_count bigint NOT NULL, hiring_company_count bigint NOT NULL, required_mention_count bigint NOT NULL)')
     cursor.execute(
         "SELECT conrelid::regclass::text FROM pg_constraint WHERE contype = 'f' "
         "AND confrelid IN ("
         "'gold.fact_job_posting'::regclass, 'gold.fact_job_skill'::regclass"
-        # ", 'gold.agg_labor_demand'::regclass, 'gold.agg_skill_demand'::regclass"
         ") "
         "AND NOT (confrelid = 'gold.fact_job_posting'::regclass AND conrelid = 'gold.fact_job_skill'::regclass)"
     )
     if cursor.fetchall():
         raise ValueError('Other tables reference gold.fact_job_posting; refusing snapshot replacement')
     for table in (
-        # 'agg_skill_demand', 'agg_labor_demand',
         'fact_job_skill',
         'fact_job_posting',
     ):
@@ -261,8 +245,6 @@ def apply(cursor, tables):
         for dim in ('company', 'location'):
             identifier = source_ids[dim][row[dim + '_key']]
             data[dim + '_key'] = keys['dim_' + dim][identifier]
-        # These two dimensions were disabled in the supplied PostgreSQL loader.
-        # Their Delta version keys cannot be written as PostgreSQL surrogates.
         data.pop('occupation_key', None)
         data.pop('industry_key', None)
         insert(cursor, 'fact_job_posting', data, FACT_COLUMNS)
@@ -271,9 +253,6 @@ def apply(cursor, tables):
     for row in tables['fact_job_skill']:
         data = dict(row, job_posting_key=jobs[row['job_id']], skill_key=keys['dim_skill'][row['skill_id']])
         insert(cursor, 'fact_job_skill', data, SKILL_COLUMNS)
-    # for table, columns in AGGREGATES.items():
-    #     for row in tables[table]:
-    #         insert(cursor, table, row, columns)
 
 
 def load(input_dir=TABLE_DIR, *, silver_root=None, validate_only=False):

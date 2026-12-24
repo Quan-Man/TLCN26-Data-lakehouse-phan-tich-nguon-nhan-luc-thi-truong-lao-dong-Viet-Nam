@@ -163,7 +163,6 @@ def desired_snapshot(evidence, parent, location, old):
         raise ValueError('Silver job_locations contains job_id missing from fact_job_posting')
     seen = parent.where(F.col('seen_in_silver'))
     fresh = evidence.join(seen.select('job_id', 'reference_date'), 'job_id', 'inner')
-    # Complete Silver sets include primary; otherwise a partial source could erase evidence.
     primary = seen.where(F.col('primary_location_id').isNotNull()).select('job_id',
         F.col('primary_location_id').alias('location_id'))
     if primary.join(fresh.select('job_id', 'location_id'), ['job_id', 'location_id'], 'left_anti').limit(1).count():

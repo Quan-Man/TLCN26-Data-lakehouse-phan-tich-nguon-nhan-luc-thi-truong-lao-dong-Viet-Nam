@@ -1,6 +1,3 @@
-"""Read-only Data Quality checks for Education Silver Delta tables.
-Run: python /opt/airflow/jobs/dq/check_education_silver.py
-"""
 import os
 import sys
 from pathlib import Path
@@ -121,8 +118,6 @@ def main():
         check('tuition FREE with nonzero fee',
               a.filter((F.col('tuition_is_free') == True) &
                        ((F.col('tuition_min') != 0) | (F.col('tuition_max') != 0))).count())
-
-        # Tuition status/unit consistency (REVIEW and MISSING may legitimately have NULL amounts).
         valid_units = ['CREDIT', 'SEMESTER', 'MONTH', 'YEAR', 'COURSE']
         valid_statuses = ['PARSED', 'ESTIMATED', 'REVIEW', 'MISSING', 'FREE']
         check('tuition invalid status', a.filter(
@@ -147,10 +142,6 @@ def main():
              (F.col('tuition_min') != 0) | (F.col('tuition_max') != 0))).count())
         check('tuition free flag inconsistent with status', a.filter(
             (F.col('tuition_is_free') == True) & (F.col('tuition_status') != 'FREE')).count())
-
-        # Validate each reviewed QSB shared-quota pool independently by year.
-        # A code may legitimately appear in both years; only duplicates within
-        # the same pool are invalid. Never count 150 per admission row.
         qsb = u.filter(F.col('university_code') == 'QSB').select('university_id').distinct()
         shared = a.filter(F.col('quota_status') == 'SHARED')
         expected_ids = []
@@ -186,8 +177,6 @@ def main():
               g.join(all_expected_ids, 'quota_group_id', 'left_anti').count())
         check('Total SHARED admission count mismatch',
               abs(shared.count() - sum(map(len, EXPECTED_SHARED_CODES_BY_YEAR.values()))))
-
-        # Informational only: absent admission_code and unresolved tuition are legitimate source limitations.
         print(f'\nINFO: admissions rows={a.count()}, announcements rows={d.count()}', flush=True)
         print(f'INFO: quota REVIEW rows={a.filter(F.col("quota_status") == "REVIEW").count()}', flush=True)
         print(f'INFO: tuition REVIEW rows={a.filter(F.col("tuition_status") == "REVIEW").count()}', flush=True)

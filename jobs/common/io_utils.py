@@ -1,4 +1,3 @@
-"""Compatibility imports for schema-driven Spark readers."""
 from .storage import read_csv, read_json, read_parquet, read_dataset
 
 

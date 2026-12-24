@@ -34,18 +34,10 @@ SPECS = {
     'location': DimensionSpec('location', 'location_id', 'location_key', 'province_name',
         ('location_code', 'province_name', 'economic_region', 'location_name_normalized', 'country_code'),
         'location_dictionary.csv'),
-    # 'occupation': DimensionSpec('occupation', 'occupation_id', 'occupation_key',
-    #     'occupation_name', ('occupation_code', 'occupation_name',
-    #     'occupation_group', 'field_group_name'), 'occupation_mapping.csv'),
-    # 'industry': DimensionSpec('industry', 'industry_id', 'industry_key',
-    #     'industry_name', ('industry_code', 'industry_name', 'industry_group',
-    #     'industry_section', 'industry_level', 'parent_industry_code'),
-    #     'industry_mapping.csv'),
     'skill': DimensionSpec('skill', 'skill_id', 'skill_key', 'canonical_name',
         ( 'canonical_name', 'normalized_name', 'skill_type', 'skill_category', 'cluster_id', 'validation_status'),
         'skill_dictionary.csv'),
 }
-# Registry includes job skill for existing lookup consumers; only location is built here.
 SHARED_SPECS = {'location': SPECS['location']}
 SCD_COLUMNS = ('valid_from', 'valid_to', 'is_current', 'effective_date_basis')
 
@@ -220,7 +212,6 @@ def unknown_member(spec: DimensionSpec) -> dict[str, Any]:
 
 
 def canonical_row(raw: Mapping[str, Any], spec: DimensionSpec) -> dict[str, Any]:
-    # Existing Silver IDs are preserved as strings, including leading zeros.
     row = {column: clean_text(raw.get(column))
            for column in (spec.id_column, *spec.attributes)}
     if spec.name == 'skill':
@@ -305,7 +296,6 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
         candidates[token] = row
     if not candidates:
         raise ValueError(f'dim_{spec.name}: source catalog is empty')
-    # Dates must be sortable; a snapshot and explicit history for one ID cannot mix.
     by_id: dict[str, list[dict[str, Any]]] = {}
     for row in candidates.values():
         by_id.setdefault(row[spec.id_column], []).append(row)
@@ -336,8 +326,6 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
             if token in versions:
                 old = versions[token]
                 if not same_attributes(old, row, spec):
-                    # Only observed skill snapshots may correct the current
-                    # version within the same calendar day. Preserve its key.
                     if (allow_same_day_skill_correction and spec.name == 'skill'
                             and basis == 'OBSERVED' and start == as_of
                             and old['is_current']
@@ -370,7 +358,6 @@ def reconcile_dimension(source: Iterable[Mapping[str, Any]],
                         'valid_from': start, 'valid_to': end,
                         'is_current': end == OPEN_END, 'effective_date_basis': basis})
             if row['_source_current'] not in (None, new['is_current']):
-                # For full-history input, omitted valid_to can be derived below.
                 if not (row['valid_to'] is None and row['_source_current'] is False
                         and row is not incoming[-1]):
                     raise ValueError(f'{identifier}: inconsistent source is_current')
@@ -395,7 +382,6 @@ def reconcile_skill_snapshot(source, previous, spec, as_of):
             if row['valid_from'] > as_of:
                 raise ValueError('Cannot retire a future skill version')
             if row['valid_from'] == as_of:
-                # Caller must verify retained facts before publishing this correction.
                 continue
             row.update(valid_to=as_of, is_current=False)
         kept.append(row)
@@ -489,8 +475,6 @@ def make_spark(app_name: str = 'gold-shared-dimensions', use_s3: bool = True):
     if master.startswith('local'):
         address = os.getenv('SPARK_LOCAL_IP', '127.0.0.1')
         builder = builder.config('spark.driver.bindAddress', address).config('spark.driver.host', address)
-    # JARs must already be in the project image or supplied by spark-submit.
-    # No runtime Maven downloads or hard-coded Hadoop/AWS JAR versions here.
     if use_s3:
         endpoint = os.getenv('MINIO_ENDPOINT', 'http://minio:9000')
         if not endpoint.startswith(('http://', 'https://')):
@@ -642,8 +626,6 @@ def attach_dimension_key(facts, dimension, name: str, source_id_column: str | No
     if output_key in facts.columns:
         raise ValueError(f'Output key already exists: {output_key}')
     left, right = facts.alias('_fact'), dimension.alias('_dimension')
-    # Qualified unresolved columns avoid Spark's ambiguous-self-join metadata
-    # when the same dimension is used in more than one role in a fact lineage.
     business_id = F.col(f'_dimension.`{spec.id_column}`')
     condition = F.col(f'_fact.`{source_id_column}`').cast('string') == business_id
     if name == 'location':
@@ -717,8 +699,6 @@ def previous_location_rows(spark,path,spec,maximum):
     keep = migrate_location_rows(rows, spec)
     retired = {str(r['location_key']) for r in rows} - {r['location_key'] for r in keep}
     LOG.warning('Legacy dim_location migration: %d retired keys; review dependent facts before replacement. Sample: %s', len(retired), sorted(retired)[:20])
-    # Show the exact legacy records being excluded. This is read-only diagnostics;
-    # it does not authorize a migration or establish whether a Fact references them.
     for raw in sorted(rows, key=lambda r: str(r.get('location_key') or '')):
         if str(raw.get('location_key')) not in retired:
             continue
@@ -738,7 +718,6 @@ def build_shared_dimensions(spark=None, *, sources: Mapping[str, str] | None = N
                             dry_run: bool = False, replace_shared: bool = False) -> dict[str, dict[str, Any]]:
     """Airflow-friendly entry point. An injected SparkSession is never stopped."""
     as_of = parse_date(as_of, 'as_of') or date.today()
-    # Legacy arguments retained for callers; actual dates are determined by Silver.
     if max_reference_rows < 1:
         raise ValueError('max_reference_rows must be positive')
     output_root = (output_root or os.getenv('SHARED_GOLD_ROOT', 's3a://gold/shared')).rstrip('/')
@@ -752,7 +731,6 @@ def build_shared_dimensions(spark=None, *, sources: Mapping[str, str] | None = N
     owns_spark = spark is None
     spark = spark or make_spark(use_s3=any(path.startswith('s3a://') for path in paths))
     try:
-        # Preflight every catalog and existing dimension BEFORE the first write.
         prepared: dict[str, tuple[list[dict], Any, str, list[dict] | None]] = {}
         report: dict[str, dict[str, Any]] = {}
         migrations = {}
@@ -768,10 +746,7 @@ def build_shared_dimensions(spark=None, *, sources: Mapping[str, str] | None = N
             prepared[name] = result, schema, path, old
             report[f'dim_{name}'] = {'rows': len(result), 'path': path,
                 'current_members': len(result) - 1 if name == 'location' else sum(r['is_current'] for r in result) - 1}
-        # Append-only calendar: preserve existing date rows and add only new dates.
         observed_days = observed_silver_dates(spark)
-                
-        # Extend calendar range
         start = date(2015, 1, 1)
         end = date(2030, 12, 31)
 

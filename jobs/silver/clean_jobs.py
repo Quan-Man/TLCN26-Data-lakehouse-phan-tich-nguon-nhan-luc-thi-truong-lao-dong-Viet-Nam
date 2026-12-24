@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-
 from __future__ import annotations
 
 import hashlib
@@ -131,7 +129,6 @@ def parse_date(value, flags=None, flag="DATE_PARSE_FAILED"):
     value = clean_text(value)
     if value is None:
         return None
-    # Bắt ngày tuyệt đối; không suy ngày từ '3 giờ trước'.
     match = re.fullmatch(r"(\d{2}[/-]\d{2}[/-]\d{4}|\d{4}-\d{2}-\d{2})(?:\s*\([^\n]*\))?", value)
     if match:
         for fmt in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
@@ -182,7 +179,6 @@ def _normalize(value):
     return (clean_text(value) or "").casefold().replace("–", "-").replace("—", "-")
 
 def _bounds(body, unit_pattern):
-    # Fullmatch để không lấy nhầm tiền thưởng/năm kinh nghiệm khác trong chuỗi.
     unit = "(?:" + unit_pattern + ")?"
     pair = re.fullmatch(r"(?:từ\s+)?(" + NUM + r")\s*(" + unit_pattern + r")?\s*(?:-|đến|tới)\s*(" + NUM + r")\s*(" + unit_pattern + r")?", body)
     if pair:
@@ -226,7 +222,6 @@ def parse_salary(value):
     if currency and currency != "VND":
         out["salary_type"] = "UNPARSED"
         return out, flags + ["SALARY_NON_VND"]
-    # Bỏ tiền tệ, giữ đơn vị triệu/nghìn tại từng cận để xử lý '10 triệu - 15 triệu'.
     body = re.sub(r"\b(?:vnđ|vnd|đồng)\b|₫", "", body).strip()
     try:
         typ, low, high, li, hi, lu, hu = _bounds(body, r"triệu|tr|nghìn|ngàn|k")
@@ -258,7 +253,6 @@ def parse_experience(value):
         out["experience_type"] = "NO_REQUIREMENT"
         return out, []
     try:
-        # Chỉ parse trường kinh nghiệm riêng, không đoán từ đoạn requirement nhiều số.
         body = re.sub(r"\s+kinh nghiệm$", "", body)
         typ, lo, hi, li, ui, lu, hu = _bounds(body, r"năm|tháng")
         if not (lu or hu): raise ValueError("Missing unit")
@@ -305,7 +299,6 @@ def skill_name_issue(name):
         return 'EDGE_PUNCTUATION'
     if any(unicodedata.category(c).startswith('C') for c in name):
         return 'CONTROL_CHARACTER'
-    # Preserve internal dots in .NET, Node.js and version numbers.
     if re.search(r'[.!?;:]\s+\S', name):
         return 'POSSIBLE_CROSS_SENTENCE'
     return None
@@ -379,8 +372,6 @@ class SkillRecovery:
             for m in pattern.finditer(text, lo, hi):
                 if m.start() <= a < b <= m.end():
                     matches.setdefault((m.start(), m.end()), set()).add(canonical)
-        # Prefer a containing phrase, never choose between overlapping
-        # but non-containing phrases merely by length.
         maximal = {k: v for k, v in matches.items() if not any(
             other != k and other[0] <= k[0] and k[1] <= other[1]
             for other in matches)}
@@ -696,7 +687,6 @@ class HybridSkillMapping:
             name = next(iter(names))
             status = 'MAPPED_TRIAL'
         else:
-            # Keep original evidence, not a potentially incorrect SBERT merge.
             name = raw
             status = 'NEEDS_REVIEW' if rows else 'UNMAPPED'
             self.audit.append(dict(job_id=row['job_id'], skill_type=label, extracted_skill_name=raw, previous_skill_name=previous, reason=status, raw_skill_text=row['raw_skill_text']))
@@ -716,8 +706,6 @@ def normalize_skills_sbert(entries, extractor, previous_dir, hybrid=None):
     candidates = set(frequencies)
     if not candidates:
         return entries
-    # Retain only prior representatives independently observed in this run.
-    # This prevents an obsolete malformed name from attracting fresh candidates.
     prior = set()
     if previous_dir is not None:
         import pyarrow.parquet as pq
@@ -777,7 +765,6 @@ def normalize_skills_sbert(entries, extractor, previous_dir, hybrid=None):
 
 
 def job_skill_texts(payload):
-    # All candidates, including source-provided skill labels, must pass NER.
     texts = [clean_multiline(payload.get(k, payload.get(k+'_raw')))
              for k in ('requirements', 'description')]
     texts.extend(clean_array(payload.get('skills', payload.get('skills_raw'))) or [])
@@ -822,7 +809,6 @@ class LocationNormalizer:
                 elif reference_date:
                     if crawl_date != reference_date:
                         continue
-                # Nếu dictionary không có mốc hiệu lực thì mặc định chấp nhận alias.
             candidates.append(lid)
         return candidates[0] if len(candidates) == 1 else None
 
@@ -876,7 +862,6 @@ def deduplicate_jobs(envelopes):
     for envelope in envelopes:
         try:
             key = identify(envelope)[0]
-            # Validate types for rank now; malformed row is reviewable, not fatal to batch.
             rank = version_rank(envelope)
         except (ValueError, TypeError, KeyError) as exc:
             quarantine.append(dict(reason=str(exc), bronze_record=envelope))
@@ -1145,12 +1130,9 @@ def _upload_legacy_snapshot(snapshot, bucket, prefix, pointer, create_bucket=Fal
         snapshot=pointer['snapshot'], processed_at=manifest['processed_at'], format=output_format,
         table_counts=manifest['table_counts'], files={name: manifest['files'][name] for name in table_files},
     )
-    # current/ ghi đè từng object. Đánh dấu đang cập nhật trước khi chạm vào bảng.
     put_json(f'{current_prefix}manifest.json', current_manifest)
     for filename in table_files:
         put_file(snapshot / filename, f'{current_prefix}{filename}')
-
-    # Chỉ dọn file bảng thuộc định dạng cũ nếu lần chạy đổi --format.
     stale_keys = {
         f'{current_prefix}{table}.{ext}' for table in COMMON for ext in ('jsonl', 'parquet')
     } - {f'{current_prefix}{name}' for name in table_files}
@@ -1215,7 +1197,6 @@ def transform_job(envelope, processed_at, skill_normalizer, location_normalizer)
     education = clean_text(get('education'))
     if education: education = education.casefold().removesuffix(' trở lên')
     edu_level = lookup(education,EDUCATION,flags,'EDUCATION_UNMAPPED')
-    # Không suy nghề/ngành kinh tế từ tên nhóm tuyển dụng nếu thiếu crosswalk đã duyệt.
     flags.extend(['OCCUPATION_UNRESOLVED','INDUSTRY_UNRESOLVED'])
     model = lookup(p.get('working_model'),{'onsite':'ONSITE','remote':'REMOTE','hybrid':'HYBRID'},flags,'WORKING_MODEL_UNMAPPED')
     if not model: flags.append('WORKING_MODEL_UNKNOWN')
@@ -1245,8 +1226,6 @@ def transform_job(envelope, processed_at, skill_normalizer, location_normalizer)
                 'source_record_index','ingested_at','business_hash','gold_process','gold_content_hash','gold_processed_at'}
     row['business_hash'] = canonical_hash({k:v for k,v in row.items() if k not in excluded})
     return row,company,location_rows,skills
-
-# Business-level deduplication after normalization. No employer-specific rule.
 _RECRUITMENT_CODE = r"[A-Z0-9]+(?:[-_/][A-Z0-9]+)*"
 
 
@@ -1264,8 +1243,6 @@ def recruitment_code(payload, title):
     for value in re.findall(r"(?:MÃ\s+(?:TUYỂN\s+DỤNG|VỊ\s+TRÍ|CÔNG\s+VIỆC)|JOB\s+CODE|REQUISITION\s+(?:ID|CODE))\s*[:#-]?\s*(" + _RECRUITMENT_CODE + r")", text):
         if valid(value): explicit.add(value)
     for value in re.findall(r"\b[0-9]{4}TD[0-9]{3,}\b", text): explicit.add(value)
-    # Other parenthesized codes require a letter prefix and at least five digits
-    # (or a separated code); avoid interpreting names, years or salary as codes.
     for value in re.findall(r"\((" + _RECRUITMENT_CODE + r")\)", text):
         if valid(value) and (re.fullmatch(r"[A-Z]{2,}[0-9]{5,}", value) or re.fullmatch(r"[A-Z]{2,}-[0-9]{3,}", value)):
             explicit.add(value)
@@ -1277,8 +1254,6 @@ def _dedup_text(value):
 
 
 def _business_location(job, locs, payload):
-    # Keep the entire location set, including unresolved labels. Never group
-    # unknown locations merely because their IDs are NULL.
     ids = sorted({r['location_id'] for r in locs})
     unresolved = sorted({_dedup_text(v) for v in job['unresolved_location_labels'] if v})
     if ids or unresolved:
@@ -1333,8 +1308,6 @@ def deduplicate_business_jobs(entries):
         dates = [item[0][0]['posted_date'] for item in items if item[0][0]['posted_date']]
         first = min(dates) if dates else None
         latest = job['posted_date']
-        # Code-based ID remains stable when a new source posting is discovered.
-        # Content-based groups use a date anchor to distinguish separate campaigns.
         job['job_id'] = key if kind == 'recruitment_code' else canonical_hash(['content_episode', key, first])
         if first: job['posted_date'] = first
         if len(items) > 1:
@@ -1342,7 +1315,6 @@ def deduplicate_business_jobs(entries):
         excluded = {'processed_at','crawled_at','record_status','raw_id','ingestion_batch_id','source_file',
                     'source_record_index','ingested_at','business_hash','gold_process','gold_content_hash','gold_processed_at'}
         job['business_hash'] = canonical_hash({k:v for k,v in job.items() if k not in excluded})
-        # Latest version only: avoid attributing obsolete skills/locations to it.
         locs = [dict(r, job_id=job['job_id']) for r in locs]
         skills = [dict(r, job_id=job['job_id']) for r in skills]
         singles.append((job, company, locs, skills, envelope))
@@ -1359,7 +1331,6 @@ def deduplicate_business_jobs(entries):
         if kind == 'recruitment_code':
             emit(items,kind,key)
             continue
-        # Compare to the first publication of an episode, not a moving chain.
         episode = []
         for item in sorted(items,key=rank):
             if episode:
@@ -1387,7 +1358,6 @@ def resolve_ner_checkpoint():
     if not checkpoint.is_absolute():
         checkpoint = ROOT / checkpoint
     checkpoint = checkpoint.resolve()
-    # Fail closed: do not publish Silver with the dictionary fallback by accident.
     if not checkpoint.is_dir() or not (checkpoint / 'config.json').is_file():
         raise FileNotFoundError(
             f'Khong tim thay checkpoint NER hop le: {checkpoint}. '
@@ -1495,7 +1465,6 @@ def upload_snapshot(snapshot, bucket, prefix, pointer, create_bucket=False):
             if DeltaTable.isDeltaTable(spark, path):
                 target = DeltaTable.forPath(spark, path)
                 if name == 'job_skills' and set(target.toDF().columns) != set(df.columns):
-                    # Full authoritative snapshot: replace schema and data atomically for this table.
                     df.write.format('delta').mode('overwrite').option('overwriteSchema', 'true').save(path)
                     target = DeltaTable.forPath(spark, path)
                     versions[name] = dict(path=path, version=int(target.history(1).select('version').first()[0]))
@@ -1512,7 +1481,6 @@ def upload_snapshot(snapshot, bucket, prefix, pointer, create_bucket=False):
             versions[name] = dict(path=path, version=int(target.history(1).select('version').first()[0]))
         pointer['delta_tables'] = versions
         pointer['storage_format'] = 'delta'
-        # Compatibility snapshot is retained until Gold is migrated.
         return _upload_legacy_snapshot(snapshot, bucket, prefix, pointer, create_bucket)
     finally:
         spark.stop()
@@ -1632,13 +1600,11 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
             if effective_format in {'jsonl','both'}: write_jsonl(stage/(name+'.jsonl'),rows)
             if effective_format in {'parquet','both'}: write_parquet(stage/(name+'.parquet'),rows,COMMON[name])
         (stage/'state').mkdir()
-        # Giữ cả winner lỗi transform để batch cũ không phục hồi phiên bản lỗi thời.
         write_jsonl(stage/'state/winners.jsonl',[winners[k] for k in sorted(winners)])
         write_jsonl(stage/'quarantine.jsonl',quarantine)
         write_jsonl(stage/'duplicates.jsonl',duplicates)
         write_jsonl(stage/'business_deduplication.jsonl',business_audit)
         write_json(stage/'schema.json',dict(version='silver-jobs-v2',tables=COMMON,primary_keys=PRIMARY_KEYS))
-        # Đóng băng danh mục/cấu hình dùng trong snapshot để tái lập kết quả.
         (stage/'references').mkdir()
         for name in ['location_dictionary.csv','location_aliases.csv']:
             shutil.copy2(mapping_dir/name,stage/'references'/name)
@@ -1696,7 +1662,6 @@ def run_pipeline(bronze_dir=ROOT/'data/bronze/job_posting', output_dir=ROOT/'dat
             manifest['normalized_cache_sha256'] = skills.digest
             manifest['similarity_score_policy'] = '1.0 placeholder for accepted cache mapping; not cosine similarity'
             metrics['normalized_cache_metadata'] = skills.metadata
-            # Metrics already serialized above; refresh checksum after updating.
             write_json(stage/'metrics.json', metrics)
             manifest['files']['metrics.json'] = dict(sha256=file_hash(stage/'metrics.json'),bytes=(stage/'metrics.json').stat().st_size)
         write_json(stage/'manifest.json',manifest)

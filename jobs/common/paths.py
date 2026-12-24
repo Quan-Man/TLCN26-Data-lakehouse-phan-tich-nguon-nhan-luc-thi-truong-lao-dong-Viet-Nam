@@ -1,4 +1,3 @@
-"""Đường dẫn object storage dùng s3a:// cho Spark; không dùng pathlib với URI."""
 import re
 
 

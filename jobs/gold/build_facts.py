@@ -1,5 +1,4 @@
-﻿"""Build Gold job-posting and job-skill facts from the latest Silver snapshot."""
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 from pathlib import Path

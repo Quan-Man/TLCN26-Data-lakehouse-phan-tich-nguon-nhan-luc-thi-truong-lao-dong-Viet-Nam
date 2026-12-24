@@ -1,12 +1,10 @@
 from .settings import Settings
 
-
 def create_spark_session(app_name: str, settings=None, *, use_minio=True,
                          use_delta=True, extra_conf=None):
     from pyspark.sql import SparkSession
 
     settings = settings or Settings.from_env(require_minio=use_minio)
-    # Tránh getOrCreate trả session cũ không có extension/endpoint vừa yêu cầu.
     if SparkSession.getActiveSession() is not None or SparkSession._instantiatedSession is not None:
         raise RuntimeError("Đã có SparkSession. Dùng lại session đó hoặc stop trước khi tạo mới.")
     conf = {

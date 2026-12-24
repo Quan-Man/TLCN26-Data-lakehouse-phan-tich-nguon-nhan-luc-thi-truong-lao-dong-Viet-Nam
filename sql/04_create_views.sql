@@ -1,5 +1,4 @@
-﻿-- Job demand by posting month, location, and industry.
-CREATE OR REPLACE VIEW gold.v_job_demand_monthly AS
+﻿CREATE OR REPLACE VIEW gold.v_job_demand_monthly AS
 SELECT d.year_number,
        d.month_number,
        d.month_name,
@@ -20,7 +19,6 @@ WHERE f.is_active
 GROUP BY d.year_number, d.month_number, d.month_name,
          l.location_id, l.location_name, i.industry_id, i.industry_name;
 
--- Frequency of each skill in active job postings.
 CREATE OR REPLACE VIEW gold.v_skill_demand AS
 SELECT s.skill_id,
        s.skill_name,
@@ -34,7 +32,6 @@ JOIN gold.dim_skill s ON s.skill_key = js.skill_key
 WHERE j.is_active AND s.is_active
 GROUP BY s.skill_id, s.skill_name, s.skill_category;
 
--- Admission supply by year and study major.
 CREATE OR REPLACE VIEW gold.v_admission_supply AS
 SELECT a.admission_year,
        m.major_id,
@@ -48,7 +45,6 @@ FROM gold.fact_admission a
 JOIN gold.dim_major m ON m.major_key = a.major_key
 GROUP BY a.admission_year, m.major_id, m.major_name;
 
--- Labour-market measures by period and location.
 CREATE OR REPLACE VIEW gold.v_labour_market AS
 SELECT f.period_start,
        f.period_end,
@@ -68,8 +64,6 @@ SELECT f.period_start,
        f.income_currency
 FROM gold.fact_labour_market f
 LEFT JOIN gold.dim_location l ON l.location_key = f.location_key;
-
--- Enterprise activity by period, location, and industry.
 CREATE OR REPLACE VIEW gold.v_enterprise_activity AS
 SELECT f.period_start,
        f.period_end,
@@ -87,8 +81,6 @@ SELECT f.period_start,
 FROM gold.fact_enterprise f
 LEFT JOIN gold.dim_location l ON l.location_key = f.location_key
 LEFT JOIN gold.dim_industry i ON i.industry_key = f.industry_key;
-
--- Economic indicators with readable dimension labels.
 CREATE OR REPLACE VIEW gold.v_economic_indicators AS
 SELECT f.period_start,
        f.period_end,

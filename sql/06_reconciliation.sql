@@ -1,7 +1,3 @@
--- Trino 476, PUBLISHED tables/views only, grouped by _publication_id.
--- Run after publisher and sql/03_views_jobs.sql + sql/07_views_job_skills.sql.
--- These diagnostics are evidence, not substitutes for Gold/source DQ gates.
--- Never SUM values across distinct economic indicators or units.
 
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_publication_sources
 SECURITY INVOKER AS
@@ -88,8 +84,6 @@ SELECT p._publication_id,
 FROM (SELECT DISTINCT _publication_id FROM delta.analytics.mart_publication_sources WHERE source='jobs') p
 LEFT JOIN raw ON p._publication_id=raw._publication_id
 LEFT JOIN pair_counts ON p._publication_id=pair_counts._publication_id;
--- If either referenced dimension/parent has duplicated keys, check that defect
--- separately. Do not consider a row-count-only report proof of uniqueness.
 
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_job_skill_count_mismatches
 SECURITY INVOKER AS
@@ -101,7 +95,6 @@ LEFT JOIN delta.analytics.fact_job_skill s
 GROUP BY p._publication_id, p.job_fact_key, p.skill_count
 HAVING p.skill_count IS NULL OR p.skill_count <>
        count(DISTINCT s.skill_id) FILTER (WHERE s.is_required IS TRUE);
--- Empty result is expected; this check alone cannot prove exact Silver ID sets.
 
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_location_bridge_counts
 SECURITY INVOKER AS
@@ -145,10 +138,6 @@ FROM (SELECT DISTINCT _publication_id FROM delta.analytics.mart_publication_sour
 LEFT JOIN counts c ON p._publication_id=c._publication_id
 LEFT JOIN distinct_pairs d ON p._publication_id=d._publication_id
 LEFT JOIN cardinality x ON p._publication_id=x._publication_id;
-
--- Resolved excludes missing, unknown '0' and orphan FK. Coverage is per fact
--- role; NULL/unknown can also mean a dimension is not applicable, so raw
--- diagnostics must be interpreted using the source's own business rules.
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_job_mapping_coverage
 SECURITY INVOKER AS
 WITH mapping AS (
@@ -243,9 +232,6 @@ SELECT p._publication_id, coalesce(t.row_count,0) AS row_count,
        CAST(t.salary_valid_count AS DOUBLE)/nullif(t.distinct_job_count,0) AS salary_coverage
 FROM (SELECT DISTINCT _publication_id FROM delta.analytics.mart_publication_sources WHERE source='jobs') p
 LEFT JOIN totals t ON p._publication_id=t._publication_id;
-
--- Compare monthly dataset against the parent population. Expected: 0 mismatch
--- rows. NULL posted month is joined null-safely, not silently discarded.
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_job_monthly_mismatches
 SECURITY INVOKER AS
 WITH base AS (
@@ -266,10 +252,6 @@ SELECT * FROM comparison
 WHERE fact_job_count IS DISTINCT FROM dataset_job_count
    OR fact_salary_valid_count IS DISTINCT FROM dataset_salary_valid_count
    OR fact_salary_sum_vnd IS DISTINCT FROM dataset_salary_sum_vnd;
-
--- Published economy model has exactly these two facts; do not invent a third.
--- NULL indicator values and unknown dimensions are counts for review, not
--- proof of DQ failure; their meanings depend on indicator/scope/source rules.
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_economy_fact_counts
 SECURITY INVOKER AS
 WITH facts AS (
@@ -313,11 +295,6 @@ SELECT s._publication_id, s.fact_name,
             ELSE coalesce(f.unknown_or_na_residence_count,0) END AS unknown_or_na_residence_count
 FROM scopes s LEFT JOIN facts f
   ON s._publication_id=f._publication_id AND s.fact_name=f.fact_name;
-
--- Only row count is generic: a legacy Education builder uses admission_fact_key
--- while the proposed publication.json used admission_key. Use ONE explicitly
--- chosen adapter after inspecting the actual source, never guess or add both
--- shared-quota models. The legacy adapter is sql/adapters/06_education_quota_legacy.sql.
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_education_row_counts
 SECURITY INVOKER AS
 WITH counts AS (
@@ -328,9 +305,6 @@ SELECT p._publication_id, coalesce(c.row_count,0) AS row_count,
        'ADMISSION_KEY_AND_QUOTA_ADAPTER_REQUIRED' AS reconciliation_status
 FROM (SELECT DISTINCT _publication_id FROM delta.analytics.mart_publication_sources WHERE source='education') p
 LEFT JOIN counts c ON p._publication_id=c._publication_id;
-
--- Duplicate dimension keys violate the joins in other views. A healthy release
--- returns no rows. Include every dimension referenced by jobs dashboards.
 CREATE OR REPLACE VIEW delta.analytics.vw_recon_jobs_dimension_duplicate_keys
 SECURITY INVOKER AS
 SELECT _publication_id, 'dim_location' AS dimension_name, CAST(location_key AS VARCHAR) AS key_value, count(*) AS row_count
@@ -350,14 +324,3 @@ FROM delta.analytics.dim_company GROUP BY _publication_id, company_key HAVING co
 UNION ALL
 SELECT _publication_id, 'dim_date', CAST(date_key AS VARCHAR), count(*)
 FROM delta.analytics.dim_date GROUP BY _publication_id, date_key HAVING count(*)>1;
-
--- NEW MODEL ADAPTER CONTRACT (not executed until actual schemas are agreed):
--- fact_admission: admission_fact_key, independent_quota_value (no group quota).
--- fact_admission_quota_group: quota_group_key, group_quota_value (one row/group).
--- Aggregate each fact INDEPENDENTLY by publication and compatible scope, then
--- join the two aggregates by that scope. Check unique keys/null/negative values;
--- compare grouped quota to validated Silver quota_groups at the SAME grain.
--- Never join group fact through bridge members before summing group_quota_value.
--- Use real project column names; the contract names above are NOT asserted to
--- exist. A group quota cannot be allocated to programs/majors without a valid
--- documented allocation rule. Legacy and new models are mutually exclusive.

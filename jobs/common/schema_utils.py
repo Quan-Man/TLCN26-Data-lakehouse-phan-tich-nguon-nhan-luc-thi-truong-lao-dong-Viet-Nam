@@ -1,4 +1,3 @@
-"""Đọc StructType JSON; không coi văn bản checks trong JSON là code thực thi."""
 from .settings import load_json
 
 

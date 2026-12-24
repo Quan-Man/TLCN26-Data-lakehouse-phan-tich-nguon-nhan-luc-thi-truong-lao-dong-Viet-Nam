@@ -1,4 +1,3 @@
-"""Hàm Python thuần. Không tự đổi đơn vị, học phí, mã ngành hay địa giới."""
 from datetime import date, datetime
 import hashlib
 import json

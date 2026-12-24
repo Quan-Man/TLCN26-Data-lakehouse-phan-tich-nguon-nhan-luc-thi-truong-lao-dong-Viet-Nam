@@ -32,7 +32,6 @@ with DAG(
     max_active_runs=1,
     max_active_tasks=1,
 ) as dag:
-    # SHARED DIMENSIONS
     build_shared_dimensions = BashOperator(
         task_id="build_shared_dimensions",
         bash_command=(
@@ -41,7 +40,6 @@ with DAG(
         ),
     )
 
-    # JOBS GOLD: one checked transaction boundary; mark Silver after all job steps.
     build_fact_job = BashOperator(
         task_id="build_fact_job_posting",
         pool="jobs_etl_serial",
@@ -49,8 +47,6 @@ with DAG(
                       "python -m jobs.gold.run_jobs_gold_checked"),
     )
 
-    # EDUCATION GOLD
-    # Build Education dimensions and fact_admission
     build_education_gold = BashOperator(
         task_id="build_education_gold",
         bash_command=(
@@ -59,7 +55,6 @@ with DAG(
         ),
     )
 
-    # Validate Education Gold
     check_education_gold = BashOperator(
         task_id="check_education_gold",
         bash_command=(
@@ -68,8 +63,6 @@ with DAG(
         ),
     )
 
-    # ECONOMY GOLD
-    # Build Economy dimensions and facts
     build_economy_gold = BashOperator(
         task_id="build_economy_gold",
         bash_command=(
@@ -78,7 +71,6 @@ with DAG(
         ),
     )
 
-    # Validate Economy Gold
     check_economy_gold = BashOperator(
         task_id="check_economy_gold",
         bash_command=(
